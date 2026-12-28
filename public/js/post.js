@@ -52,15 +52,15 @@ export function createPost(renderer, scene, camera, phone) {
     },
     setBlur(on) { blurOn = on; },
     setBloom(on) { bloom.enabled = on; },
-    // speed: 0 still .. 1 full gallop; horses: the player first, then rivals, as { x, y, z }
+    // speed: 0 still .. 1 full gallop; horses: the player first, then rivals, as { x, y, z, ground }
     render(speed, horses) {
       blur.enabled = blurOn && speed > 0.02;
       if (blur.enabled) {
         blur.uniforms.uSharp.value.forEach((spot, i) => {
           const horse = horses[i];
           if (!horse) return spot.set(9, 9, 0.01);
-          _v.set(horse.x, horse.y + 1.5, horse.z).project(camera);
-          _w.set(horse.x, horse.y + 3, horse.z).project(camera);
+          _v.set(horse.x, horse.ground + horse.y + 1.5, horse.z).project(camera);
+          _w.set(horse.x, horse.ground + horse.y + 3, horse.z).project(camera);
           if (_v.z > 1) return spot.set(9, 9, 0.01); // behind the camera
           spot.set(_v.x / 2 + 0.5, _v.y / 2 + 0.5, Math.max(0.03, Math.abs(_w.y - _v.y) / 2));
         });

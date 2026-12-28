@@ -1,19 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+export { clamp, lerp, smoothstep, damp } from './ease.js';
 
 const SMALL = 0.17;
 const DOWN = new THREE.Vector3(0, -1, 0);
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
-
-export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-export const lerp = (a, b, t) => a + (b - a) * t;
-export const smoothstep = (lo, hi, v) => {
-  const t = clamp((v - lo) / (hi - lo), 0, 1);
-  return t * t * (3 - 2 * t);
-};
-// frame-rate independent approach of `current` toward `target`
-export const damp = (current, target, rate, dt) => lerp(current, target, 1 - Math.exp(-rate * dt));
 
 export function mat(color, roughness = 0.8, metalness = 0, extra = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness, metalness, envMapIntensity: 0.45, ...extra });

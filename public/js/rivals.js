@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { clamp, damp, smoothstep } from './util.js';
 import { createMount } from './mount.js';
 import { FIGHTERS } from './fighters.js';
+import { inWater } from './land.js';
 
 const MAX_RIVALS = 3;
 const WAVES = [{ at: 0, count: 1 }, { at: 22, count: 2 }, { at: 50, count: MAX_RIVALS }];
-const FIRST_SPAWN = 2, RESPAWN = 2.5, SPAWN_DIST = 26, FIELD = 60;
+const FIRST_SPAWN = 2, RESPAWN = 2.5, SPAWN_DIST = 26, WADE = 0.55;
 const BASE_HP = 60, HP_PER_WAVE = 14, DAMAGE = 14;
 const TOP_SPEED = 13, TURN_RATE = 2.7, RADIUS = 0.55, SPACING = 1.5;
 const ATTACK_RANGE = 2.7, HIT_RANGE = 3.4, WINDUP = 0.5, COOLDOWN = 2.2, GATE = 0.8, RETREAT = 1.3;
@@ -41,7 +42,7 @@ export function createRivals(scene, world, hooks) {
   const list = Array.from({ length: MAX_RIVALS }, (_, i) => {
     const foe = {
       x: 0, z: 0, y: 0, vx: 0, vz: 0, yaw: 0, speed: 0, hp: 1, maxHp: 1, state: 'off', timer: 0, cooldown: 0, hurtCooldown: 0,
-      side: i % 2 ? 1 : -1, motion: { stride: 0, rear: 0, tuck: 0, pitch: 0, turn: 0 },
+      side: i % 2 ? 1 : -1, motion: { stride: 0, rear: 0, tuck: 0, pitch: 0, turn: 0, feet: [0, 0, 0, 0] }, ground: 0,
     };
     foe.mount = createMount(scene, FIGHTERS[(i + 1) % FIGHTERS.length], { onStrike: () => strike(foe), onRelease() {} });
     foe.mount.group.visible = false;
@@ -75,7 +76,7 @@ export function createRivals(scene, world, hooks) {
     for (let tries = 0; tries < 60; tries++) {
       const a = rider.yaw + (Math.random() - 0.5) * (1.2 + tries * 0.1);
       const x = rider.x + Math.sin(a) * SPAWN_DIST, z = rider.z + Math.cos(a) * SPAWN_DIST;
-      if (tries < 50 && (Math.hypot(x, z) > FIELD || !world.isFree(x, z, 1))) continue;
+      if (tries < 50 && (inWater(x, z) || !world.isFree(x, z, 1))) continue;
       foe.x = x;
       foe.z = z;
       break;
@@ -117,7 +118,7 @@ export function createRivals(scene, world, hooks) {
     const turn = clamp(wrapAngle(wanted - foe.yaw), -1, 1);
     foe.yaw += turn * TURN_RATE * dt;
     foe.motion.turn = damp(foe.motion.turn, turn, 5, dt);
-    const top = TOP_SPEED * foe.mount.fighter.speed;
+    const top = TOP_SPEED * foe.mount.fighter.speed * (inWater(foe.x, foe.z) ? WADE : 1);
     const target = away ? top * 0.75 : dist > 6 ? top : clamp(rider.speed + (dist - 1.6) * 1.4, 1.2, top);
     foe.speed += clamp(target - foe.speed, -9 * dt, 7 * dt);
     const ox = foe.x, oz = foe.z;
@@ -194,8 +195,7 @@ export function createRivals(scene, world, hooks) {
       if (foe.state === 'fall') fall(foe, dt);
       else if (active) think(foe, steer(foe, dt), dt);
       foe.motion.stride = foe.speed;
-      foe.mount.root.position.set(foe.x, foe.y, foe.z);
-      foe.mount.root.rotation.set(0, foe.yaw, -foe.motion.turn * foe.speed * 0.014);
+      foe.mount.place(foe, -foe.motion.turn * foe.speed * 0.014, foe.motion, dt);
       foe.mount.update(dt, time, foe.motion);
     }
   }
@@ -203,7 +203,7 @@ export function createRivals(scene, world, hooks) {
   function faceCamera(camera) {
     for (const foe of list) {
       foe.bar.visible = fighting(foe);
-      foe.bar.position.set(foe.x, HEAD_HEIGHT, foe.z);
+      foe.bar.position.set(foe.x, foe.ground + HEAD_HEIGHT, foe.z);
       foe.bar.quaternion.copy(camera.quaternion);
       foe.fill.scale.x = Math.max(0.001, (foe.hp / foe.maxHp) * BAR_WIDTH);
       foe.mark.visible = foe.state === 'windup';

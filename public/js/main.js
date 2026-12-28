@@ -3,7 +3,10 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { clamp, damp, smoothstep } from './util.js';
 import { createWorld } from './world.js';
-import { createStreet } from './street.js';
+import { createSky } from './sky.js';
+import { createWater } from './water.js';
+import { createWeather } from './weather.js';
+import { rideHeight, inWater } from './land.js';
 import { createMount } from './mount.js';
 import { createRivals } from './rivals.js';
 import { createPost } from './post.js';
@@ -29,7 +32,7 @@ const HIT_POINTS = 50, KO_POINTS = 500, DODGE_POINTS = 100;
 const MAX_RAGE = 100, RAGE = { slash: 22, star: 12, target: 7, orb: 10, hurt: 9, dodge: 12 };
 const STICK_DEAD = 0.2;
 const ORB_HEAL = 10, DOWN_TIME = 2.2, GUARD_TIME = 1.8, SPECIAL_TICK = 0.12;
-const BASE_FOV = 50, GALLOP_FOV = 58, MOON_CAP = 40;
+const BASE_FOV = 50, GALLOP_FOV = 58, MOON_CAP = 40, WADE = 0.5, EVENING = 80, MAX_PIXELS = 1.1e6, WARM_UP = 3;
 const UP = new THREE.Vector3(0, 1, 0);
 const ONE_SHOT = { Space: 'jump', KeyR: 'rear', KeyF: 'slash', KeyG: 'throw', KeyE: 'special' };
 const SCROLL_KEYS = ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
@@ -39,19 +42,16 @@ function start() {
   const phone = window.matchMedia('(pointer: coarse)').matches;
   // smoothing happens in the glow pipeline (post.js), so the canvas itself does not need it
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, phone ? 1.5 : 2));
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  let maxRatio = phone ? 1.5 : 2;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   document.body.prepend(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0a1430); // until the sky arrives
-  scene.backgroundIntensity = 0.13;
 
   const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 1200);
-  camera.layers.enable(1); // layer 1 holds what the wet road should not mirror
+  camera.layers.enable(1); // layer 1 holds what the lake should not mirror
   camera.position.set(4.4, 2.9, -6.4);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.set(0, 1.6, 0);
@@ -65,11 +65,11 @@ function start() {
   controls.addEventListener('start', () => { dragging = true; });
   controls.addEventListener('end', () => { dragging = false; chaseHold = 1.5; });
 
-  const START = { x: 0, z: 0, y: 0, vy: 0, yaw: 0, speed: 0, turn: 0, rearT: -1, grounded: true, down: 0, guard: 0, rage: 0 };
+  const START = { x: 0, z: 0, y: 0, vy: 0, yaw: 0, speed: 0, turn: 0, rearT: -1, grounded: true, down: 0, guard: 0, rage: 0, ground: 0 };
   const rider = { ...START, hp: 100 };
   const stick = { active: false, x: 0, y: 0 }; // the phone thumb stick, each axis -1..1
-  let special = null, hitStop = 0;
-  const motion = { stride: 0, rear: 0, tuck: 0, pitch: 0, turn: 0 };
+  let special = null, hitStop = 0, lift = 0; // lift: the ground height the camera follows, smoothed
+  const motion = { stride: 0, rear: 0, tuck: 0, pitch: 0, turn: 0, feet: [0, 0, 0, 0] };
   const forward = new THREE.Vector3(0, 0, 1);
   const handPos = new THREE.Vector3(), offset = new THREE.Vector3(), follow = new THREE.Vector3();
   const bladeBase = new THREE.Vector3(), bladeTip = new THREE.Vector3();
@@ -80,8 +80,10 @@ function start() {
   const api = createApi();
   const hud = createHud();
   const effects = createEffects(scene, camera);
-  const world = createWorld(scene);
-  const street = createStreet(scene, world);
+  const world = createWorld(scene, phone);
+  const water = createWater(scene, world.terrain);
+  const weather = createWeather(scene);
+  const sky = createSky(scene, renderer);
   const hurdles = createHurdles(scene, world, onHurdle);
   const rivals = createRivals(scene, world, { onStrikePlayer, onDodge, onHurt: onRivalHurt, onKo: onRivalKo, onSwing: () => audio.slash() });
   const combat = createCombat(scene, world, rivals, onTargetHit);
@@ -95,7 +97,7 @@ function start() {
     },
   });
   const { horse } = mount;
-  street.addBeams(horse);
+  weather.addBeams(horse);
   const game = createGame(audio, {
     onStart: resetRound,
     onEnd: (result) => {
@@ -109,24 +111,27 @@ function start() {
 
   const post = createPost(renderer, scene, camera, phone);
   const quality = createQuality([
-    () => street.setReflections(false),
+    () => water.setReflections(false),
     () => post.setBlur(false),
-    () => street.setBeams(false),
-    () => { renderer.setPixelRatio(1); resize(); },
+    () => weather.setBeams(false),
+    () => world.terrain.thinGrass(),
+    () => { maxRatio = renderer.getPixelRatio() * 0.75; resize(); },
     () => post.setBloom(false),
   ]);
-  new RGBELoader().load('assets/night-sky.hdr', (sky) => {
+  new RGBELoader().load('assets/night-sky.hdr', (night) => {
     // the moon in the photo is bright enough to white out the glow, so cap it (half floats sort like integers)
-    const cap = THREE.DataUtils.toHalfFloat(MOON_CAP), one = THREE.DataUtils.toHalfFloat(1), data = sky.image.data;
+    const cap = THREE.DataUtils.toHalfFloat(MOON_CAP), one = THREE.DataUtils.toHalfFloat(1), data = night.image.data;
     for (let i = 0; i < data.length; i++) data[i] = Math.min(data[i], i % 4 === 3 ? one : cap);
-    sky.mapping = THREE.EquirectangularReflectionMapping;
-    scene.background = sky;
+    sky.setNight(night);
+    night.mapping = THREE.EquirectangularReflectionMapping;
     const pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromEquirectangular(sky).texture;
+    scene.environment = pmrem.fromEquirectangular(night).texture;
     pmrem.dispose();
     takePortraits(renderer, scene.environment, ui.setPortrait);
   });
 
+  // heights are above the ground at that spot
+  const popup = (text, x, y, z, kind) => hud.popup(text, x, y + rideHeight(x, z), z, kind);
   const scoreLabel = ({ points, mult }) => `+${points}${mult > 1 ? ` ×${mult}` : ''}`;
 
   function onTargetHit(hit) {
@@ -148,7 +153,7 @@ function start() {
       audio.hit();
     }
     const label = scoreLabel(game.award(base)) + (hit.gold ? ` +${GOLD_TIME}s` : '');
-    hud.popup(label, hit.x, 2.3, hit.z, hit.gold ? 'gold' : '');
+    popup(label, hit.x, 2.3, hit.z, hit.gold ? 'gold' : '');
   }
 
   // --- fighting
@@ -168,7 +173,7 @@ function start() {
     if (game.state !== 'playing') return;
     addRage(RAGE[kind] ?? 0);
     game.award(HIT_POINTS);
-    hud.popup(`-${damage}`, foe.x, 2.9, foe.z, 'hurt');
+    popup(`-${damage}`, foe.x, 2.9, foe.z, 'hurt');
   }
 
   function onRivalKo(foe, kind) {
@@ -180,7 +185,7 @@ function start() {
     if (game.state !== 'playing') return;
     game.stats().knockouts++;
     addRage(RAGE[kind] ?? 0);
-    hud.popup(`K.O. ${scoreLabel(game.award(KO_POINTS))}`, foe.x, 3.1, foe.z, 'gold');
+    popup(`K.O. ${scoreLabel(game.award(KO_POINTS))}`, foe.x, 3.1, foe.z, 'gold');
   }
 
   function onStrikePlayer(foe, damage) {
@@ -188,7 +193,7 @@ function start() {
     rider.hp = Math.max(0, rider.hp - damage);
     addRage(RAGE.hurt);
     hud.flash();
-    hud.popup(`-${damage}`, rider.x, 3, rider.z, 'miss');
+    popup(`-${damage}`, rider.x, 3, rider.z, 'miss');
     effects.burst(rider.x, 2, rider.z, [0xff3a2a, 0xffffff], 14, 4);
     effects.shake(0.4);
     audio.hurt();
@@ -203,7 +208,7 @@ function start() {
   function onDodge(foe) {
     if (game.state !== 'playing') return;
     addRage(RAGE.dodge);
-    hud.popup(`Dodged! ${scoreLabel(game.award(DODGE_POINTS))}`, foe.x, 3, foe.z, 'orb');
+    popup(`Dodged! ${scoreLabel(game.award(DODGE_POINTS))}`, foe.x, 3, foe.z, 'orb');
     audio.clear();
   }
 
@@ -216,7 +221,7 @@ function start() {
     effects.ring(rider.x, rider.z, mount.fighter.accent, move.kind === 'slam' ? move.reach : 6);
     if (move.kind === 'storm') {
       mount.rider.throwStar();
-      combat.storm(offset.set(rider.x, 2.2, rider.z).clone(), forward, move.damage);
+      combat.storm(offset.set(rider.x, rider.ground + 2.2, rider.z).clone(), forward, move.damage);
     } else if (move.kind === 'slam') {
       mount.rider.slash();
       effects.puff(rider.x, rider.z, 7, 26, 0x9fb0c8);
@@ -244,13 +249,13 @@ function start() {
     if (game.state !== 'playing') return;
     if (type === 'clear') {
       game.stats().hurdles++;
-      hud.popup(scoreLabel(game.award(HURDLE_POINTS)), hurdle.x, 2.2, hurdle.z);
+      popup(scoreLabel(game.award(HURDLE_POINTS)), hurdle.x, 2.2, hurdle.z);
       effects.sparkle(hurdle.x, 1.2, hurdle.z, 0xfff3d6, 18, 3);
       audio.clear();
     } else {
       game.breakCombo();
       rider.speed *= STUMBLE;
-      hud.popup('Knocked!', hurdle.x, 1.8, hurdle.z, 'miss');
+      popup('Knocked!', hurdle.x, 1.8, hurdle.z, 'miss');
       effects.burst(hurdle.x, 0.8, hurdle.z, [0xb3261e, 0xf1ece0], 16, 3);
       effects.shake(0.35);
       audio.knock();
@@ -262,7 +267,7 @@ function start() {
     game.stats().orbs++;
     rider.hp = Math.min(mount.fighter.health, rider.hp + ORB_HEAL);
     addRage(RAGE.orb);
-    hud.popup(scoreLabel(game.award(high ? HIGH_ORB_POINTS : ORB_POINTS)), orb.x, orb.y + 0.5, orb.z, 'orb');
+    popup(scoreLabel(game.award(high ? HIGH_ORB_POINTS : ORB_POINTS)), orb.x, orb.y + 0.5, orb.z, 'orb');
     effects.sparkle(orb.x, orb.y, orb.z, 0x8fe3ff, 30, 4);
     audio.orb();
   }
@@ -276,6 +281,8 @@ function start() {
     hurdles.reset();
     combat.reset(rider);
     orbs.reset(rider);
+    lift = 0;
+    world.terrain.refill(0, 0);
     camera.position.set(2.4, 3.1, -7.6);
     controls.target.set(0, 1.6, 0);
     chaseHold = 0;
@@ -361,7 +368,7 @@ function start() {
         const push = Math.hypot(stick.x, stick.y);
         target = stick.y > 0.5 ? WALK : push > 0.75 ? GALLOP : push > 0.25 ? TROT : 0;
       }
-      target = boost || target * mount.fighter.speed;
+      target = boost || target * mount.fighter.speed * (inWater(rider.x, rider.z) ? WADE : 1);
     }
     const rate = (boost ? 60 : target > rider.speed ? ACCEL : BRAKE) * dt;
     rider.speed += clamp(target - rider.speed, -rate, rate);
@@ -399,12 +406,12 @@ function start() {
     // stepping in place while turning on the spot
     motion.stride = Math.max(rider.speed, Math.abs(rider.turn) * 0.9);
 
-    horse.root.position.set(rider.x, rider.y, rider.z);
-    horse.root.rotation.set(0, rider.yaw, -rider.turn * rider.speed * 0.018);
+    mount.place(rider, -rider.turn * rider.speed * 0.018, motion, dt);
+    lift = damp(lift, rider.ground, 9, dt);
   }
 
   function moveCamera(dt) {
-    follow.set(rider.x, 1.6 + rider.y * 0.5, rider.z);
+    follow.set(rider.x, lift + 1.6 + rider.y * 0.5, rider.z);
     camera.position.add(offset.copy(follow).sub(controls.target));
     controls.target.copy(follow);
     chaseHold = Math.max(0, chaseHold - dt);
@@ -417,6 +424,8 @@ function start() {
       camera.position.copy(follow).add(offset);
     }
     controls.update();
+    // never let a hillside or the lake swallow the camera
+    camera.position.y = Math.max(camera.position.y, rideHeight(camera.position.x, camera.position.z) + 1.3);
     // a slightly wider view at a gallop sells the speed
     const fov = damp(camera.fov, BASE_FOV + (GALLOP_FOV - BASE_FOV) * smoothstep(TROT, GALLOP, rider.speed), 3, dt);
     if (Math.abs(fov - camera.fov) > 0.01) {
@@ -435,7 +444,10 @@ function start() {
     if (gait !== shownGait) { shownGait = gait; readout.gait.textContent = gait; }
   }
 
+  // big screens are drawn with a fixed number of pixels and scaled up, so they do not run slower
   function resize() {
+    const fit = Math.sqrt(MAX_PIXELS / (window.innerWidth * window.innerHeight));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxRatio, fit));
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -455,7 +467,8 @@ function start() {
     // a heavy blow slows everything for an instant so it is felt
     hitStop = Math.max(0, hitStop - frame);
     const dt = game.state === 'paused' ? 0 : hitStop > 0 ? frame * 0.12 : frame;
-    if (game.state === 'playing') quality.update(delta);
+    // the first seconds are uneven while the graphics card prepares, so they do not count
+    if (game.state === 'playing' && game.played > WARM_UP) quality.update(delta);
     time += dt;
     game.update(dt);
     const playing = game.state === 'playing';
@@ -480,8 +493,11 @@ function start() {
         }
       }
     }
-    world.update(dt, time, horse.root.position);
-    street.update(time, camera);
+    // a round starts at sunset and ends at night
+    const evening = clamp(1 - game.played / EVENING, 0, 1);
+    world.update(dt, time, horse.root.position, evening);
+    weather.update(time, camera);
+    sky.update(time, evening, camera);
     controls.autoRotate = game.state === 'menu' || game.state === 'over';
     effects.removeShake();
     moveCamera(frame);
@@ -493,6 +509,7 @@ function start() {
       hud.vitals(rider.hp / mount.fighter.health, rider.rage / MAX_RAGE);
       updateReadout();
     }
+    water.update(time, rider.x, rider.z, camera, scene.fog.color, renderer);
     renderer.shadowMap.needsUpdate = shadowFrame++ % 2 === 1;
     post.render(playing ? smoothstep(TROT + 2, GALLOP, rider.speed) : 0, [rider, ...rivals.active]);
   });

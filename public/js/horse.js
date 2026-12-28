@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mat, mesh, pivot, ellipsoid, limb, segment, loft, lerp, smoothstep, compact, repaint } from './util.js';
+import { reachLeg } from './ik.js';
 
 const TAU = Math.PI * 2;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -172,7 +173,8 @@ export function createHorse() {
   const gait = { phase: 0, move: 0, trot: 0, gallop: 0, steps: 0 };
   const airborne = [false, false, false, false];
 
-  // s: { stride (m/s driving the legs), rear 0..1, tuck 0..1, pitch (rad), turn -1..1 }
+  // s: { stride (m/s driving the legs), rear 0..1, tuck 0..1, pitch (rad), turn -1..1,
+  //      feet: metres the ground under [left fore, right fore, left hind, right hind] is above the horse's own slope }
   function update(dt, t, s) {
     const m = smoothstep(0, 0.6, s.stride);
     const wt = smoothstep(2.2, 3.4, s.stride);
@@ -197,12 +199,25 @@ export function createHorse() {
         leg.shoulder.rotation.x = -swing * c - s.rear * 0.7 + paw * 0.25 - s.tuck * 0.55;
         leg.knee.rotation.x = lift * flex + s.rear * 1.0 + paw * 0.4 + s.tuck * 1.5;
         leg.fetlock.rotation.x = -0.5 + lift * 0.9 * m + s.tuck * 0.6 + s.rear * 0.4;
+        if (Math.abs(s.feet[i]) > 0.005) {
+          const before = leg.shoulder.rotation.x + leg.knee.rotation.x;
+          [leg.shoulder.rotation.x, leg.knee.rotation.x] = reachLeg(0.53, 0.35, leg.shoulder.rotation.x, leg.knee.rotation.x, s.feet[i]);
+          leg.fetlock.rotation.x += before - leg.shoulder.rotation.x - leg.knee.rotation.x; // the hoof keeps its angle
+        }
       } else {
         const leg = hind[i - 2];
         leg.hip.rotation.x = -0.3 - swing * 0.85 * c + s.rear * 0.8 + s.tuck * 0.55;
         leg.stifle.rotation.x = 0.75 + lift * 0.55 * m - s.tuck * 0.25;
         leg.hock.rotation.x = -0.45 - lift * 0.95 * m + s.tuck * 0.2;
         leg.fetlock.rotation.x = -0.5 + lift * 0.8 * m + s.tuck * 0.5;
+        if (Math.abs(s.feet[i]) > 0.005) {
+          // the thigh keeps its swing; the two bones below it do the reaching
+          const thigh = leg.hip.rotation.x, a = thigh + leg.stifle.rotation.x, before = a + leg.hock.rotation.x;
+          const [reach, bend] = reachLeg(0.36, 0.32, a, leg.hock.rotation.x, s.feet[i]);
+          leg.stifle.rotation.x = reach - thigh;
+          leg.hock.rotation.x = bend;
+          leg.fetlock.rotation.x += before - reach - bend;
+        }
       }
     }
 

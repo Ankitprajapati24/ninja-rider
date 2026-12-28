@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { rideHeight } from './land.js';
 
 const COUNT = 8, LOW = 1.7, HIGH = 3.25, HIGH_CHANCE = 0.4;
-const REACH = 1.15, RESPAWN = 4, FIELD_MIN = 8, FIELD_MAX = 50;
+const REACH = 1.15, RESPAWN = 4, FIELD_MIN = 8, FIELD_MAX = 50, LEFT_BEHIND = 115;
 // the rider's body spans this height above the horse's feet
 const BODY_BOTTOM = 0.9, BODY_TOP = 2.6;
 
@@ -36,15 +37,17 @@ export function createOrbs(scene, world, onCollect) {
   });
 
   function place(orb, rider) {
+    const centre = world.fieldCentre(rider);
     for (let tries = 0; tries < 200; tries++) {
       const a = Math.random() * Math.PI * 2, d = FIELD_MIN + Math.random() * (FIELD_MAX - FIELD_MIN);
-      const x = Math.sin(a) * d, z = Math.cos(a) * d;
+      const x = centre.x + Math.sin(a) * d, z = centre.z + Math.cos(a) * d;
       if (Math.hypot(x - rider.x, z - rider.z) < 8 || !world.isFree(x, z, 1.2)) continue;
       orb.x = x;
       orb.z = z;
       break;
     }
     orb.y = Math.random() < HIGH_CHANCE ? HIGH : LOW;
+    orb.ground = rideHeight(orb.x, orb.z);
     orb.active = true;
     orb.group.visible = true;
     orb.group.scale.setScalar(0.01);
@@ -63,9 +66,10 @@ export function createOrbs(scene, world, onCollect) {
       }
       const s = orb.group.scale.x;
       orb.group.scale.setScalar(s + (1 - s) * Math.min(1, dt * 6));
-      orb.group.position.set(orb.x, orb.y + Math.sin(t * 2 + orb.phase) * 0.12, orb.z);
+      orb.group.position.set(orb.x, orb.ground + orb.y + Math.sin(t * 2 + orb.phase) * 0.12, orb.z);
       orb.group.children[0].rotation.y = t * 1.5 + orb.phase;
       if (!collecting) continue;
+      if (Math.hypot(rider.x - orb.x, rider.z - orb.z) > LEFT_BEHIND) { place(orb, rider); continue; }
       const near = Math.hypot(rider.x - orb.x, rider.z - orb.z) < REACH;
       const level = orb.y >= rider.y + BODY_BOTTOM && orb.y <= rider.y + BODY_TOP;
       if (near && level) {

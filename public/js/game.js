@@ -24,7 +24,7 @@ export function createGame(audio, hooks) {
   const $ = (id) => document.getElementById(id);
   const game = {
     state: 'menu', score: 0, time: ROUND_TIME, played: 0, countdown: 0, combo: 0, comboTime: 0, best: loadBest(),
-    stats: { targets: 0, gold: 0, hurdles: 0, orbs: 0, bestCombo: 0 },
+    stats: { knockouts: 0, targets: 0, gold: 0, hurdles: 0, orbs: 0, bestCombo: 0 },
   };
   const shown = { score: -1, time: '', mult: -1, fill: -1 };
 
@@ -52,7 +52,7 @@ export function createGame(audio, hooks) {
   function start() {
     audio.unlock();
     Object.assign(game, { score: 0, time: ROUND_TIME, played: 0, combo: 0, comboTime: 0, countdown: COUNTDOWN });
-    game.stats = { targets: 0, gold: 0, hurdles: 0, orbs: 0, bestCombo: 0 };
+    game.stats = { knockouts: 0, targets: 0, gold: 0, hurdles: 0, orbs: 0, bestCombo: 0 };
     hooks.onStart();
     setState('countdown');
     render();
@@ -71,6 +71,7 @@ export function createGame(audio, hooks) {
     $('finalBest').textContent = formatScore(game.best);
     $('menuBest').textContent = formatScore(game.best);
     $('newBest').hidden = !record;
+    $('statKos').textContent = game.stats.knockouts;
     $('statTargets').textContent = game.stats.targets;
     $('statGold').textContent = game.stats.gold;
     $('statHurdles').textContent = game.stats.hurdles;
@@ -83,6 +84,7 @@ export function createGame(audio, hooks) {
     hooks.onEnd({
       score: game.score,
       duration: Math.round(game.played),
+      knockouts: game.stats.knockouts,
       targets: game.stats.targets,
       gold: game.stats.gold,
       hurdles: game.stats.hurdles,
@@ -129,7 +131,7 @@ export function createGame(audio, hooks) {
       hooks.banner(String(after), 'count');
       audio.countdown(false);
     } else {
-      hooks.banner('Ride!', 'count');
+      hooks.banner('Fight!', 'count');
       audio.countdown(true);
       setState('playing');
     }
@@ -165,6 +167,7 @@ export function createGame(audio, hooks) {
 
   return {
     get state() { return game.state; },
+    get played() { return game.played; },
     stats: () => game.stats,
     addTime(seconds) { game.time += seconds; },
     start, toMenu, pause, resume, award, breakCombo, update,

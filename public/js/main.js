@@ -1,10 +1,15 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { clamp, damp, smoothstep, stretch, mat } from './util.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { clamp, damp, smoothstep } from './util.js';
 import { createWorld } from './world.js';
-import { createHorse } from './horse.js';
-import { createNinja } from './ninja.js';
+import { createStreet } from './street.js';
+import { createMount } from './mount.js';
+import { createRivals } from './rivals.js';
+import { createPost } from './post.js';
+import { createQuality } from './quality.js';
+import { FIGHTERS, fighterById } from './fighters.js';
+import { takePortraits } from './portraits.js';
 import { createCombat } from './combat.js';
 import { createHurdles } from './hurdles.js';
 import { createOrbs } from './orbs.js';
@@ -17,18 +22,24 @@ import { createUi } from './ui.js';
 
 const WALK = 1.7, TROT = 4.3, GALLOP = 12;
 const ACCEL = 5, BRAKE = 6.5, JUMP_SPEED = 5.4, GRAVITY = 13, REAR_TIME = 1.9;
-const WORLD_RADIUS = 185, RIDER_RADIUS = 0.55;
+const RIDER_RADIUS = 0.55;
 const SLASH_POINTS = 250, STAR_POINTS = 100, RANGE_BONUS = 5, MAX_RANGE_BONUS = 150;
 const GOLD_FACTOR = 3, GOLD_TIME = 5, HURDLE_POINTS = 150, ORB_POINTS = 75, HIGH_ORB_POINTS = 125, STUMBLE = 0.35;
-const BASE_FOV = 50, GALLOP_FOV = 58;
+const HIT_POINTS = 50, KO_POINTS = 500, DODGE_POINTS = 100;
+const MAX_RAGE = 100, RAGE = { slash: 22, star: 12, target: 7, orb: 10, hurt: 9, dodge: 12 };
+const STICK_DEAD = 0.2;
+const ORB_HEAL = 10, DOWN_TIME = 2.2, GUARD_TIME = 1.8, SPECIAL_TICK = 0.12;
+const BASE_FOV = 50, GALLOP_FOV = 58, MOON_CAP = 40;
 const UP = new THREE.Vector3(0, 1, 0);
-const ONE_SHOT = { Space: 'jump', KeyR: 'rear', KeyF: 'slash', KeyG: 'throw' };
+const ONE_SHOT = { Space: 'jump', KeyR: 'rear', KeyF: 'slash', KeyG: 'throw', KeyE: 'special' };
 const SCROLL_KEYS = ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 const TARGET_CHIPS = [0xc9b27a, 0xb3261e, 0xe9dfc8, 0x6e5236];
 
 function start() {
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const phone = window.matchMedia('(pointer: coarse)').matches;
+  // smoothing happens in the glow pipeline (post.js), so the canvas itself does not need it
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, phone ? 1.5 : 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -36,11 +47,11 @@ function start() {
   document.body.prepend(renderer.domElement);
 
   const scene = new THREE.Scene();
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  pmrem.dispose();
+  scene.background = new THREE.Color(0x0a1430); // until the sky arrives
+  scene.backgroundIntensity = 0.13;
 
   const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 1200);
+  camera.layers.enable(1); // layer 1 holds what the wet road should not mirror
   camera.position.set(4.4, 2.9, -6.4);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.set(0, 1.6, 0);
@@ -54,10 +65,13 @@ function start() {
   controls.addEventListener('start', () => { dragging = true; });
   controls.addEventListener('end', () => { dragging = false; chaseHold = 1.5; });
 
-  const rider = { x: 0, z: 0, y: 0, vy: 0, yaw: 0, speed: 0, turn: 0, rearT: -1, grounded: true };
+  const START = { x: 0, z: 0, y: 0, vy: 0, yaw: 0, speed: 0, turn: 0, rearT: -1, grounded: true, down: 0, guard: 0, rage: 0 };
+  const rider = { ...START, hp: 100 };
+  const stick = { active: false, x: 0, y: 0 }; // the phone thumb stick, each axis -1..1
+  let special = null, hitStop = 0;
   const motion = { stride: 0, rear: 0, tuck: 0, pitch: 0, turn: 0 };
   const forward = new THREE.Vector3(0, 0, 1);
-  const handPos = new THREE.Vector3(), bitPos = new THREE.Vector3(), offset = new THREE.Vector3(), follow = new THREE.Vector3();
+  const handPos = new THREE.Vector3(), offset = new THREE.Vector3(), follow = new THREE.Vector3();
   const bladeBase = new THREE.Vector3(), bladeTip = new THREE.Vector3();
   const keys = new Set();
 
@@ -67,20 +81,21 @@ function start() {
   const hud = createHud();
   const effects = createEffects(scene, camera);
   const world = createWorld(scene);
+  const street = createStreet(scene, world);
   const hurdles = createHurdles(scene, world, onHurdle);
-  const combat = createCombat(scene, world, onTargetHit);
+  const rivals = createRivals(scene, world, { onStrikePlayer, onDodge, onHurt: onRivalHurt, onKo: onRivalKo, onSwing: () => audio.slash() });
+  const combat = createCombat(scene, world, rivals, onTargetHit);
   const orbs = createOrbs(scene, world, onOrb);
-  const horse = createHorse();
-  scene.add(horse.root);
-  const ninja = createNinja({
-    onStrike: () => combat.slashAt(horse.root.position),
+  const mount = createMount(scene, FIGHTERS[0], {
+    onStrike: () => combat.slashAt(horse.root.position, { power: mount.fighter.power }),
     onRelease: () => {
-      ninja.throwHand.getWorldPosition(handPos);
-      combat.throwStar(handPos, forward, offset.copy(forward).multiplyScalar(rider.speed));
+      mount.rider.throwHand.getWorldPosition(handPos);
+      combat.throwStar(handPos, forward, offset.copy(forward).multiplyScalar(rider.speed), mount.fighter.power);
       audio.throwStar();
     },
   });
-  horse.saddle.add(ninja.root);
+  const { horse } = mount;
+  street.addBeams(horse);
   const game = createGame(audio, {
     onStart: resetRound,
     onEnd: (result) => {
@@ -89,15 +104,27 @@ function start() {
     },
     banner: hud.banner,
   });
-  const ui = createUi({ api, game, audio });
+  const ui = createUi({ api, game, audio, onFighter: (id) => mount.setFighter(fighterById(id)) });
   api.visit();
 
-  const reinGeo = new THREE.CylinderGeometry(0.006, 0.006, 1, 6);
-  const reinMat = mat(0x1d1410, 0.6);
-  const reins = horse.bits.map(() => {
-    const rein = new THREE.Mesh(reinGeo, reinMat);
-    scene.add(rein);
-    return rein;
+  const post = createPost(renderer, scene, camera, phone);
+  const quality = createQuality([
+    () => street.setReflections(false),
+    () => post.setBlur(false),
+    () => street.setBeams(false),
+    () => { renderer.setPixelRatio(1); resize(); },
+    () => post.setBloom(false),
+  ]);
+  new RGBELoader().load('assets/night-sky.hdr', (sky) => {
+    // the moon in the photo is bright enough to white out the glow, so cap it (half floats sort like integers)
+    const cap = THREE.DataUtils.toHalfFloat(MOON_CAP), one = THREE.DataUtils.toHalfFloat(1), data = sky.image.data;
+    for (let i = 0; i < data.length; i++) data[i] = Math.min(data[i], i % 4 === 3 ? one : cap);
+    sky.mapping = THREE.EquirectangularReflectionMapping;
+    scene.background = sky;
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromEquirectangular(sky).texture;
+    pmrem.dispose();
+    takePortraits(renderer, scene.environment, ui.setPortrait);
   });
 
   const scoreLabel = ({ points, mult }) => `+${points}${mult > 1 ? ` ×${mult}` : ''}`;
@@ -110,6 +137,7 @@ function start() {
       : STAR_POINTS + Math.min(MAX_RANGE_BONUS, Math.round(hit.distance) * RANGE_BONUS);
     const stats = game.stats();
     stats.targets++;
+    addRage(RAGE.target);
     if (hit.gold) {
       base *= GOLD_FACTOR;
       stats.gold++;
@@ -121,6 +149,95 @@ function start() {
     }
     const label = scoreLabel(game.award(base)) + (hit.gold ? ` +${GOLD_TIME}s` : '');
     hud.popup(label, hit.x, 2.3, hit.z, hit.gold ? 'gold' : '');
+  }
+
+  // --- fighting
+  function addRage(amount) {
+    if (special || rider.rage >= MAX_RAGE) return;
+    rider.rage = Math.min(MAX_RAGE, rider.rage + amount);
+    if (rider.rage < MAX_RAGE) return;
+    hud.banner(mount.fighter.special.name, 'rage');
+    audio.rageReady();
+  }
+
+  function onRivalHurt(foe, damage, kind) {
+    effects.burst(foe.x, 2, foe.z, [0xffd9a0, 0xff7a3a, 0xffffff], 14, 5);
+    effects.shake(kind === 'star' ? 0.1 : 0.28);
+    if (kind !== 'star') hitStop = 0.06;
+    audio.clash();
+    if (game.state !== 'playing') return;
+    addRage(RAGE[kind] ?? 0);
+    game.award(HIT_POINTS);
+    hud.popup(`-${damage}`, foe.x, 2.9, foe.z, 'hurt');
+  }
+
+  function onRivalKo(foe, kind) {
+    effects.burst(foe.x, 2, foe.z, [0xffd75a, 0xff5a2a, 0xffffff], 44, 8);
+    effects.ring(foe.x, foe.z, 0xffa040, 5);
+    effects.shake(0.45);
+    hitStop = 0.12;
+    audio.ko();
+    if (game.state !== 'playing') return;
+    game.stats().knockouts++;
+    addRage(RAGE[kind] ?? 0);
+    hud.popup(`K.O. ${scoreLabel(game.award(KO_POINTS))}`, foe.x, 3.1, foe.z, 'gold');
+  }
+
+  function onStrikePlayer(foe, damage) {
+    if (game.state !== 'playing' || rider.guard > 0 || special) return;
+    rider.hp = Math.max(0, rider.hp - damage);
+    addRage(RAGE.hurt);
+    hud.flash();
+    hud.popup(`-${damage}`, rider.x, 3, rider.z, 'miss');
+    effects.burst(rider.x, 2, rider.z, [0xff3a2a, 0xffffff], 14, 4);
+    effects.shake(0.4);
+    audio.hurt();
+    if (rider.hp > 0) return;
+    rider.down = DOWN_TIME;
+    rider.rearT = 0;
+    game.breakCombo();
+    hud.banner('Knocked down!', 'warn');
+    effects.ring(rider.x, rider.z, 0xff3a2a, 4);
+  }
+
+  function onDodge(foe) {
+    if (game.state !== 'playing') return;
+    addRage(RAGE.dodge);
+    hud.popup(`Dodged! ${scoreLabel(game.award(DODGE_POINTS))}`, foe.x, 3, foe.z, 'orb');
+    audio.clear();
+  }
+
+  function startSpecial() {
+    if (rider.rage < MAX_RAGE || special) return;
+    const move = mount.fighter.special;
+    rider.rage = 0;
+    audio.special();
+    effects.shake(0.35);
+    effects.ring(rider.x, rider.z, mount.fighter.accent, move.kind === 'slam' ? move.reach : 6);
+    if (move.kind === 'storm') {
+      mount.rider.throwStar();
+      combat.storm(offset.set(rider.x, 2.2, rider.z).clone(), forward, move.damage);
+    } else if (move.kind === 'slam') {
+      mount.rider.slash();
+      effects.puff(rider.x, rider.z, 7, 26, 0x9fb0c8);
+      combat.slashAt(rider, { reach: move.reach, damage: move.damage, kind: 'special' });
+    } else {
+      special = { move, left: move.time, tick: 0 };
+    }
+  }
+
+  // dash specials keep cutting for as long as they last
+  function updateSpecial(dt) {
+    if (!special) return;
+    special.left -= dt;
+    special.tick -= dt;
+    if (special.tick <= 0) {
+      special.tick = SPECIAL_TICK;
+      if (!mount.rider.busy) mount.rider.slash();
+      combat.slashAt(rider, { reach: special.move.reach, damage: special.move.damage, kind: 'special' });
+      effects.sparkle(rider.x, 1.6, rider.z, mount.fighter.accent, 8, 4);
+    }
+    if (special.left <= 0) special = null;
   }
 
   function onHurdle(type, hurdle) {
@@ -143,14 +260,18 @@ function start() {
   function onOrb(orb) {
     const high = orb.y >= orbs.HIGH;
     game.stats().orbs++;
+    rider.hp = Math.min(mount.fighter.health, rider.hp + ORB_HEAL);
+    addRage(RAGE.orb);
     hud.popup(scoreLabel(game.award(high ? HIGH_ORB_POINTS : ORB_POINTS)), orb.x, orb.y + 0.5, orb.z, 'orb');
     effects.sparkle(orb.x, orb.y, orb.z, 0x8fe3ff, 30, 4);
     audio.orb();
   }
 
   function resetRound() {
-    Object.assign(rider, { x: 0, z: 0, y: 0, vy: 0, yaw: 0, speed: 0, turn: 0, rearT: -1, grounded: true });
+    Object.assign(rider, START, { hp: mount.fighter.health });
+    special = null;
     keys.clear();
+    rivals.reset(mount.fighter);
     hud.clear();
     hurdles.reset();
     combat.reset(rider);
@@ -164,7 +285,8 @@ function start() {
   // --- input: keyboard and the on-screen buttons share one key set
   const held = (...codes) => game.state === 'playing' && codes.some((code) => keys.has(code));
   function press(code) {
-    const action = ONE_SHOT[code];
+    const action = ONE_SHOT[code], ninja = mount.rider;
+    if (rider.down > 0) return;
     if (action === 'jump' && rider.grounded && rider.rearT < 0) {
       rider.vy = JUMP_SPEED;
       rider.grounded = false;
@@ -176,6 +298,8 @@ function start() {
       audio.slash();
     } else if (action === 'throw' && !ninja.busy) {
       ninja.throwStar();
+    } else if (action === 'special') {
+      startSpecial();
     }
   }
 
@@ -190,6 +314,7 @@ function start() {
     if (e.code === 'Enter' && game.state === 'over' && !e.target.closest?.('button')) return ui.playAgain();
     if (e.code === 'KeyP' || e.code === 'Escape') return game.state === 'paused' ? game.resume() : game.pause();
     if (e.code === 'KeyM') return ui.toggleMute();
+    if (e.code === 'KeyT') return ui.restart();
     if (game.state !== 'playing') return;
     keys.add(e.code);
     press(e.code);
@@ -214,18 +339,35 @@ function start() {
     button.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
+  bindStick(stick, () => game.state === 'playing');
+
   function moveRider(dt) {
-    const rearing = rider.rearT >= 0;
+    rider.guard = Math.max(0, rider.guard - dt);
+    if (rider.down > 0) {
+      rider.down -= dt;
+      if (rider.down <= 0) {
+        rider.hp = mount.fighter.health;
+        rider.guard = GUARD_TIME;
+      }
+    }
+    const rearing = rider.rearT >= 0 || rider.down > 0;
+    const boost = special ? special.move.speed : 0;
     let target = 0;
     if (!rearing) {
       if (held('ShiftLeft', 'ShiftRight')) target = GALLOP;
       else if (held('KeyW', 'ArrowUp')) target = TROT;
       else if (held('KeyS', 'ArrowDown')) target = WALK;
+      if (stick.active) {
+        const push = Math.hypot(stick.x, stick.y);
+        target = stick.y > 0.5 ? WALK : push > 0.75 ? GALLOP : push > 0.25 ? TROT : 0;
+      }
+      target = boost || target * mount.fighter.speed;
     }
-    const rate = (target > rider.speed ? ACCEL : BRAKE) * dt;
+    const rate = (boost ? 60 : target > rider.speed ? ACCEL : BRAKE) * dt;
     rider.speed += clamp(target - rider.speed, -rate, rate);
 
-    const steer = rearing ? 0 : (held('KeyA', 'ArrowLeft') ? 1 : 0) - (held('KeyD', 'ArrowRight') ? 1 : 0);
+    const steer = rearing ? 0 : stick.active ? clamp(-Math.sign(stick.x) * Math.max(0, Math.abs(stick.x) - STICK_DEAD) * 1.4, -1, 1)
+      : (held('KeyA', 'ArrowLeft') ? 1 : 0) - (held('KeyD', 'ArrowRight') ? 1 : 0);
     rider.turn = damp(rider.turn, steer, 6, dt);
     const agility = (rider.grounded ? 1 : 0.35) * (1.5 - 0.5 * smoothstep(0, GALLOP, rider.speed));
     rider.yaw += rider.turn * agility * dt;
@@ -233,20 +375,7 @@ function start() {
     rider.x += forward.x * rider.speed * dt;
     rider.z += forward.z * rider.speed * dt;
 
-    for (const o of world.obstacles) {
-      if (o.soft) continue;
-      const dx = rider.x - o.x, dz = rider.z - o.z;
-      const d = Math.hypot(dx, dz), min = o.r + RIDER_RADIUS;
-      if (d < min && d > 1e-4) {
-        rider.x += (dx / d) * (min - d);
-        rider.z += (dz / d) * (min - d);
-      }
-    }
-    const far = Math.hypot(rider.x, rider.z);
-    if (far > WORLD_RADIUS) {
-      rider.x *= WORLD_RADIUS / far;
-      rider.z *= WORLD_RADIUS / far;
-    }
+    world.collide(rider, RIDER_RADIUS);
 
     if (!rider.grounded) {
       rider.vy -= GRAVITY * dt;
@@ -258,7 +387,7 @@ function start() {
         effects.shake(0.08);
       }
     }
-    if (rearing) {
+    if (rider.rearT >= 0) {
       rider.rearT += dt / REAR_TIME;
       if (rider.rearT >= 1) rider.rearT = -1;
     }
@@ -306,32 +435,39 @@ function start() {
     if (gait !== shownGait) { shownGait = gait; readout.gait.textContent = gait; }
   }
 
-  window.addEventListener('resize', () => {
+  function resize() {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
-  });
+    post.setSize(window.innerWidth, window.innerHeight);
+  }
+  window.addEventListener('resize', resize);
+  resize();
 
+  // shadows are redrawn on the frames when the road's reflection is not
+  renderer.shadowMap.autoUpdate = false;
+  let shadowFrame = 0;
   const clock = new THREE.Clock();
   let time = 0, lastSteps = 0;
   renderer.setAnimationLoop(() => {
-    const frame = Math.min(clock.getDelta(), 0.05);
-    // a paused game freezes the simulation but the camera can still be orbited
-    const dt = game.state === 'paused' ? 0 : frame;
+    const delta = clock.getDelta(), frame = Math.min(delta, 0.05);
+    // a paused game freezes the simulation but the camera can still be orbited;
+    // a heavy blow slows everything for an instant so it is felt
+    hitStop = Math.max(0, hitStop - frame);
+    const dt = game.state === 'paused' ? 0 : hitStop > 0 ? frame * 0.12 : frame;
+    if (game.state === 'playing') quality.update(delta);
     time += dt;
     game.update(dt);
     const playing = game.state === 'playing';
     if (dt > 0) {
       moveRider(dt);
-      horse.update(dt, time, motion);
-      horse.root.updateMatrixWorld(true);
-      ninja.update(dt, time, motion, horse.gait);
-      horse.root.updateMatrixWorld(true);
-      ninja.reinHand.getWorldPosition(handPos);
-      horse.bits.forEach((bit, i) => stretch(reins[i], bit.getWorldPosition(bitPos), handPos));
+      mount.update(dt, time, motion);
+      if (playing) updateSpecial(dt);
+      rivals.update(dt, time, rider, game.played, playing, rider.down > 0);
+      const ninja = mount.rider;
       ninja.bladeBase.getWorldPosition(bladeBase);
       ninja.bladeTip.getWorldPosition(bladeTip);
-      effects.updateTrail(ninja.swinging, bladeBase, bladeTip);
+      effects.updateTrail(ninja.swinging && !special, bladeBase, bladeTip);
       if (playing) hurdles.update(dt, rider);
       combat.update(dt, rider);
       orbs.update(dt, time, rider, playing);
@@ -340,23 +476,63 @@ function start() {
         lastSteps = horse.gait.steps;
         if (rider.grounded) {
           if (playing) audio.hoof(smoothstep(0, GALLOP, rider.speed));
-          if (rider.speed > TROT) effects.puff(rider.x - forward.x * 0.7, rider.z - forward.z * 0.7, 0.6, 1);
+          if (rider.speed > TROT) effects.puff(rider.x - forward.x * 0.7, rider.z - forward.z * 0.7, 0.6, 2, 0xc9d6ea);
         }
       }
     }
-    world.update(dt, time, horse.root.position, camera);
+    world.update(dt, time, horse.root.position);
+    street.update(time, camera);
     controls.autoRotate = game.state === 'menu' || game.state === 'over';
     effects.removeShake();
     moveCamera(frame);
     effects.applyShake(frame);
+    rivals.faceCamera(camera);
     hud.updatePopups(dt, camera);
     if (playing || game.state === 'countdown') {
-      hud.drawRadar(rider, combat.targets, hurdles.list, orbs.list);
+      hud.drawRadar(rider, combat.targets, hurdles.list, orbs.list, rivals.active);
+      hud.vitals(rider.hp / mount.fighter.health, rider.rage / MAX_RAGE);
       updateReadout();
     }
-    renderer.render(scene, camera);
+    renderer.shadowMap.needsUpdate = shadowFrame++ % 2 === 1;
+    post.render(playing ? smoothstep(TROT + 2, GALLOP, rider.speed) : 0, [rider, ...rivals.active]);
   });
   window.__started = true;
+}
+
+// The stick appears wherever the left thumb lands: further out is faster, sideways steers.
+function bindStick(stick, enabled) {
+  const zone = document.getElementById('stickZone'), base = document.getElementById('stick'), knob = document.getElementById('knob');
+  const REACH = 56;
+  let pointer = null, cx = 0, cy = 0;
+  const release = (e) => {
+    if (e && e.pointerId !== pointer) return;
+    pointer = null;
+    Object.assign(stick, { active: false, x: 0, y: 0 });
+    base.classList.remove('on');
+  };
+  const move = (e) => {
+    if (e.pointerId !== pointer) return;
+    const dx = e.clientX - cx, dy = e.clientY - cy, k = Math.min(1, REACH / (Math.hypot(dx, dy) || 1));
+    stick.x = (dx * k) / REACH;
+    stick.y = (dy * k) / REACH;
+    knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
+  };
+  zone.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (pointer !== null || !enabled()) return;
+    pointer = e.pointerId;
+    zone.setPointerCapture(pointer);
+    cx = e.clientX;
+    cy = e.clientY;
+    base.style.left = `${cx}px`;
+    base.style.top = `${cy}px`;
+    base.classList.add('on');
+    stick.active = true;
+    move(e);
+  });
+  zone.addEventListener('pointermove', move);
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) zone.addEventListener(type, release);
+  window.addEventListener('blur', () => release());
 }
 
 try {

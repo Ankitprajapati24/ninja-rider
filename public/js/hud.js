@@ -68,7 +68,7 @@ export function createHud() {
     return [size / 2 - left * scale, size / 2 - ahead * scale];
   }
 
-  function drawRadar(rider, targets, hurdles, orbs) {
+  function drawRadar(rider, targets, hurdles, orbs, foes) {
     const sin = Math.sin(rider.yaw), cos = Math.cos(rider.yaw), c = size / 2;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, size, size);
@@ -108,6 +108,15 @@ export function createHud() {
       g.fill();
     }
     g.globalAlpha = 1;
+    g.fillStyle = '#ff8a1f';
+    for (const f of foes) {
+      const [px, py] = plot(f.x, f.z, rider, sin, cos);
+      g.save();
+      g.translate(px, py);
+      g.rotate(Math.PI / 4);
+      g.fillRect(-4.5, -4.5, 9, 9);
+      g.restore();
+    }
     g.fillStyle = '#f4ead8';
     g.beginPath();
     g.moveTo(c, c - 7);
@@ -117,5 +126,22 @@ export function createHud() {
     g.fill();
   }
 
-  return { popup, banner, clear, updatePopups, drawRadar };
+  const hpFill = document.getElementById('hpFill'), rageFill = document.getElementById('rageFill');
+  const hurtEl = document.getElementById('hurt');
+  const shown = { hp: -1, rage: -1 };
+  // both 0..1
+  function vitals(hp, rage) {
+    const h = Math.round(hp * 100), r = Math.round(rage * 100);
+    if (h !== shown.hp) { shown.hp = h; hpFill.style.width = `${h}%`; hpFill.classList.toggle('low', h <= 30); }
+    if (r !== shown.rage) { shown.rage = r; rageFill.style.width = `${r}%`; document.body.classList.toggle('rage-full', r >= 100); }
+  }
+
+  // red edges for a moment when the player is hit
+  function flash() {
+    hurtEl.className = '';
+    void hurtEl.offsetWidth;
+    hurtEl.className = 'show';
+  }
+
+  return { vitals, flash, popup, banner, clear, updatePopups, drawRadar };
 }

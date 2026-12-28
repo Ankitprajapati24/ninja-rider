@@ -197,6 +197,25 @@ export function createAudio() {
       tone(140, 0.25, { type: 'sawtooth', volume: 0.25, to: 60 });
       noise(0.2, { volume: 0.35, freq: 300 });
     },
+    hurt() {
+      tone(120, 0.2, { type: 'square', volume: 0.22, to: 50 });
+      noise(0.16, { volume: 0.45, freq: 500, q: 0.6 });
+    },
+    clash() {
+      noise(0.1, { volume: 0.4, freq: 3400, q: 3 });
+      tone(1480, 0.22, { type: 'triangle', volume: 0.18, to: 1100 });
+      tone(160, 0.12, { type: 'triangle', volume: 0.4, to: 70 });
+    },
+    ko() {
+      tone(110, 0.6, { type: 'sawtooth', volume: 0.3, to: 40 });
+      noise(0.35, { volume: 0.5, freq: 260, q: 0.6 });
+      [660, 880, 1320].forEach((f, i) => tone(f, 0.25, { type: 'triangle', volume: 0.2, delay: 0.08 + i * 0.07 }));
+    },
+    rageReady() { [440, 660, 990].forEach((f, i) => tone(f, 0.3, { type: 'sawtooth', volume: 0.08, delay: i * 0.05 })); },
+    special() {
+      tone(80, 0.9, { type: 'sawtooth', volume: 0.35, to: 320 });
+      noise(0.7, { volume: 0.4, freq: 1200, q: 0.5 });
+    },
     countdown(final) { tone(final ? 988 : 659, final ? 0.5 : 0.15, { type: 'square', volume: 0.12 }); },
     tick() { tone(1000, 0.05, { type: 'square', volume: 0.12 }); },
     over() {

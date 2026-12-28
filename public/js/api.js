@@ -95,7 +95,7 @@ export function createApi() {
       }
     },
 
-    // result: { score, duration, targets, gold, hurdles, orbs, bestCombo }
+    // result: { score, duration, knockouts, targets, gold, hurdles, orbs, bestCombo }
     async finishRound(playId, result) {
       if (!playId || !player?.playerId) return null;
       try {

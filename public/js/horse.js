@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mat, mesh, pivot, ellipsoid, limb, segment, loft, lerp, smoothstep } from './util.js';
+import { mat, mesh, pivot, ellipsoid, limb, segment, loft, lerp, smoothstep, compact, repaint } from './util.js';
 
 const TAU = Math.PI * 2;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -40,7 +40,7 @@ function torsoAt(z, grow) {
 }
 
 export function createHorse() {
-  const coat = mat(0x6b3d1f, 0.5);
+  const coat = mat(0x6b3d1f, 0.62);
   const dark = mat(0x17110d, 0.6);
   const hoofMat = mat(0x0f0c0a, 0.35);
   const muzzle = mat(0x2a1b13, 0.6);
@@ -54,13 +54,13 @@ export function createHorse() {
   const body = pivot(root, HIP.x, HIP.y, HIP.z);
   const core = pivot(body, -HIP.x, -HIP.y, -HIP.z);
 
-  const torso = mesh(loft(TORSO, 28), coat, core);
+  const torso = mesh(loft(TORSO, 40), coat, core);
 
   // --- neck and head
   const neck = pivot(core, 0, 1.40, 0.66);
-  mesh(loft(NECK, 22), coat, neck);
+  mesh(loft(NECK, 40), coat, neck);
   const head = pivot(neck, 0, 0, 0.86);
-  mesh(loft(HEAD, 22), coat, head);
+  mesh(loft(HEAD, 40), coat, head);
   ellipsoid(head, 0.066, 0.07, 0.07, muzzle, 0, -0.015, 0.565);
   ellipsoid(head, 0.03, 0.02, 0.15, white, 0, 0.092, 0.2);
   ellipsoid(head, 0.05, 0.03, 0.1, dark, 0, 0.125, 0.0);
@@ -87,10 +87,10 @@ export function createHorse() {
 
   // --- mane
   const mane = [];
-  for (let i = 0; i < 13; i++) {
-    const t = i / 12;
+  for (let i = 0; i < 7; i++) {
+    const t = i / 6;
     const strand = pivot(neck, 0, lerp(0.24, 0.12, t), 0.04 + 0.8 * t);
-    ellipsoid(strand, 0.024, 0.14, 0.065, dark, 0.03, -0.12, 0);
+    for (const dz of [-0.035, 0.035]) ellipsoid(strand, 0.024, 0.14, 0.05, dark, 0.03, -0.12, dz);
     mane.push(strand);
   }
 
@@ -154,6 +154,20 @@ export function createHorse() {
   const fore = [foreLeg(1), foreLeg(-1)];
   const hind = [hindLeg(1), hindLeg(-1)];
 
+  // --- red lamps behind the saddle and a lantern on each side of the chest
+  const tailLamp = mat(0x3a0503, 0.4, 0, { emissive: 0xff1a0c, emissiveIntensity: 5 });
+  const lampGlass = mat(0xffe2ad, 0.4, 0, { emissive: 0xffc878, emissiveIntensity: 5 });
+  const chrome = mat(0xdfe6ee, 0.12, 1, { envMapIntensity: 1.6 });
+  const lamps = [];
+  for (const s of [1, -1]) {
+    ellipsoid(core, 0.045, 0.045, 0.03, tailLamp, s * 0.2, seatY - 0.02, -0.5);
+    const lamp = pivot(core, s * 0.27, 1.32, 0.78);
+    ellipsoid(lamp, 0.05, 0.06, 0.05, lampGlass);
+    mesh(new THREE.TorusGeometry(0.056, 0.01, 10, 24), chrome, lamp, 0, 0, 0.02);
+    lamps.push(lamp);
+  }
+  compact(root, [torso]);
+
   // `steps` counts hoof strikes so the caller can time hoofbeats
   const gait = { phase: 0, move: 0, trot: 0, gallop: 0, steps: 0 };
   const airborne = [false, false, false, false];
@@ -213,5 +227,11 @@ export function createHorse() {
     });
   }
 
-  return { root, core, saddle, bits, gait, update };
+  function paint(coatColor, clothColor) {
+    coat.color.set(coatColor);
+    cloth.color.set(clothColor);
+    repaint(root);
+  }
+
+  return { root, core, saddle, bits, lamps, gait, paint, update };
 }

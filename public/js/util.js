@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
+const SMALL = 0.17;
 const DOWN = new THREE.Vector3(0, -1, 0);
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
@@ -34,18 +36,18 @@ export function pivot(parent, x = 0, y = 0, z = 0) {
 }
 
 export function ellipsoid(parent, rx, ry, rz, material, x = 0, y = 0, z = 0) {
-  const m = mesh(new THREE.SphereGeometry(1, 20, 14), material, parent, x, y, z);
+  const m = mesh(new THREE.SphereGeometry(1, 22, 14), material, parent, x, y, z);
   m.scale.set(rx, ry, rz);
   return m;
 }
 
 // Tapered segment hanging down -Y from the parent's origin, with rounded joints at both ends.
 export function limb(parent, rTop, rBot, len, material) {
-  const geo = new THREE.CylinderGeometry(rTop, rBot, len, 16, 1);
+  const geo = new THREE.CylinderGeometry(rTop, rBot, len, 24, 1);
   geo.translate(0, -len / 2, 0);
   mesh(geo, material, parent);
-  mesh(new THREE.SphereGeometry(rTop, 16, 12), material, parent);
-  mesh(new THREE.SphereGeometry(rBot, 16, 12), material, parent, 0, -len, 0);
+  mesh(new THREE.SphereGeometry(rTop, 18, 12), material, parent);
+  mesh(new THREE.SphereGeometry(rBot, 18, 12), material, parent, 0, -len, 0);
 }
 
 // Static limb between two points given in the parent's space.
@@ -92,4 +94,67 @@ export function loft(sections, segs = 24, a0 = 0, a1 = Math.PI * 2) {
   geo.setIndex(idx);
   geo.computeVertexNormals();
   return geo;
+}
+
+// one material for every plain painted surface; the colour of each part is stored in its vertices
+const painted = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, envMapIntensity: 0.45 });
+const isPlain = (m) => m.isMeshStandardMaterial && !m.map && m.emissive.getHex() === 0 && m.metalness < 0.2 && m.side === THREE.FrontSide;
+
+function paintParts(geometry) {
+  const colors = geometry.attributes.color.array;
+  for (const { material, start, count } of geometry.userData.parts) {
+    for (let i = start; i < start + count; i++) material.color.toArray(colors, i * 3);
+  }
+  geometry.attributes.color.needsUpdate = true;
+}
+
+// Call after changing the colour of a material used in a compacted model.
+export function repaint(root) {
+  root.traverse((o) => { if (o.isMesh && o.geometry.userData.parts) paintParts(o.geometry); });
+}
+
+// Joins the still meshes of every group, so a detailed model needs far fewer draw calls.
+// Meshes that are animated on their own go in `keep`.
+export function compact(root, keep = []) {
+  const groups = [];
+  root.traverse((o) => { if (!o.isMesh) groups.push(o); });
+  for (const group of groups) {
+    const byMaterial = new Map();
+    for (const child of group.children) {
+      if (!child.isMesh || keep.includes(child) || child.material.map) continue;
+      const key = isPlain(child.material) ? painted : child.material;
+      if (!byMaterial.has(key)) byMaterial.set(key, []);
+      byMaterial.get(key).push(child);
+    }
+    for (const [material, meshes] of byMaterial) {
+      if (meshes.length < 2) continue;
+      const parts = meshes.map((m) => {
+        m.updateMatrix();
+        const geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+        for (const name of Object.keys(geo.attributes)) if (name !== 'position' && name !== 'normal') geo.deleteAttribute(name);
+        return geo.applyMatrix4(m.matrix);
+      });
+      const merged = mergeGeometries(parts);
+      if (material === painted) {
+        let start = 0;
+        merged.userData.parts = parts.map((geo, i) => {
+          const part = { material: meshes[i].material, start, count: geo.attributes.position.count };
+          start += part.count;
+          return part;
+        });
+        merged.setAttribute('color', new THREE.BufferAttribute(new Float32Array(start * 3), 3));
+        paintParts(merged);
+      }
+      for (const m of meshes) { group.remove(m); m.geometry.dispose(); }
+      mesh(merged, material, group);
+    }
+  }
+  // details too small to notice in a shadow or a wet road are left out of both
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    o.geometry.computeBoundingSphere();
+    if (o.geometry.boundingSphere.radius * Math.max(o.scale.x, o.scale.y, o.scale.z) > SMALL) return;
+    o.castShadow = false;
+    o.layers.set(1);
+  });
 }

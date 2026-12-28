@@ -1,8 +1,14 @@
 import { formatScore } from './game.js';
 import { PORTFOLIO_URL } from './config.js';
+import { FIGHTERS, fighterById } from './fighters.js';
 
 const NAME_PATTERN = /^[\p{L}\p{N} ._'-]+$/u;
 const MENU_BOARD_SIZE = 5;
+const FIGHTER_KEY = 'ninjaRider.fighter';
+
+function loadFighter() {
+  try { return fighterById(localStorage.getItem(FIGHTER_KEY)).id; } catch { return FIGHTERS[0].id; }
+}
 
 const cleanName = (value) => value.normalize('NFC').trim().replace(/\s+/g, ' ');
 
@@ -39,13 +45,14 @@ function renderBoard(list, rows) {
 }
 
 // Menu, results and feedback screens, and the link between them and the server.
-export function createUi({ api, game, audio }) {
+// onFighter(id) puts the chosen fighter in the saddle.
+export function createUi({ api, game, audio, onFighter }) {
   const $ = (id) => document.getElementById(id);
   const nameInput = $('playerName'), startBtn = $('startBtn'), nameError = $('nameError');
   const feedbackForm = $('feedbackForm'), feedbackSend = $('feedbackSend'), feedbackStatus = $('feedbackStatus');
   const feedbackHome = $('feedbackHome'), dialog = $('feedbackDialog');
   const stars = [...document.querySelectorAll('#stars button')];
-  let playIdPromise = Promise.resolve(null), lastPlayId = null, rating = 0, feedbackSent = false;
+  let playIdPromise = Promise.resolve(null), roundOpen = false, lastPlayId = null, rating = 0, feedbackSent = false;
 
   function showWelcome() {
     const name = api.player?.name;
@@ -65,9 +72,40 @@ export function createUi({ api, game, audio }) {
 
   function begin() {
     lastPlayId = null;
-    playIdPromise = api.startRound();
+    // restarting an unfinished round keeps its id, so quick restarts do not use up the server's limit
+    playIdPromise = roundOpen ? playIdPromise.then((id) => id ?? api.startRound()) : api.startRound();
+    roundOpen = true;
     game.start();
   }
+
+  function restart() {
+    if (['playing', 'paused', 'countdown'].includes(game.state)) begin();
+  }
+
+  // --- choosing a fighter
+  const cards = FIGHTERS.map((fighter) => {
+    const label = document.createElement('label');
+    label.className = 'fighter';
+    const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'fighter', value: fighter.id });
+    const picture = Object.assign(document.createElement('img'), { alt: '', width: 96, height: 96 });
+    const name = Object.assign(document.createElement('b'), { textContent: fighter.name });
+    const title = Object.assign(document.createElement('small'), { textContent: fighter.title });
+    label.append(input, picture, name, title);
+    input.addEventListener('change', () => pickFighter(fighter.id));
+    return { id: fighter.id, label, input, picture };
+  });
+  $('fighters').append(...cards.map((c) => c.label));
+
+  function pickFighter(id) {
+    const fighter = fighterById(id);
+    for (const c of cards) c.input.checked = c.id === id;
+    const bar = (value, max) => '●'.repeat(Math.round((value / max) * 5)).padEnd(5, '○');
+    $('fighterInfo').textContent = `Speed ${bar(fighter.speed, 1.1)}  Power ${bar(fighter.power, 1.35)}  Health ${bar(fighter.health, 140)}`;
+    $('fighterMove').textContent = `Rage move: ${fighter.special.name}`;
+    try { localStorage.setItem(FIGHTER_KEY, id); } catch { /* not remembered */ }
+    onFighter(id);
+  }
+  pickFighter(loadFighter());
 
   $('nameForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -96,7 +134,8 @@ export function createUi({ api, game, audio }) {
   nameInput.addEventListener('input', () => { nameError.hidden = true; });
 
   $('againBtn').addEventListener('click', begin);
-  $('restartBtn').addEventListener('click', begin);
+  $('restartBtn').addEventListener('click', restart);
+  $('quickRestartBtn').addEventListener('click', restart);
   $('menuBtn').addEventListener('click', () => {
     game.toMenu();
     showWelcome();
@@ -175,9 +214,12 @@ export function createUi({ api, game, audio }) {
   return {
     toggleMute,
     playAgain: begin,
+    restart,
+    setPortrait(id, url) { cards.find((c) => c.id === id).picture.src = url; },
     get dialogOpen() { return dialog.open; },
 
     async roundOver(result) {
+      roundOpen = false;
       const online = Boolean(api.player?.playerId);
       const standing = $('standing');
       standing.textContent = online ? 'Saving your score…' : 'Playing offline. Scores stay on this device.';

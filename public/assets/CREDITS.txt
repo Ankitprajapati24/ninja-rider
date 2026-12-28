@@ -1,0 +1,4 @@
+All files here are from Poly Haven (https://polyhaven.com), licence CC0.
+night-sky.hdr  Qwantani Moonrise (Pure Sky)
+road-*.webp    Asphalt 02
+wall-*.webp    Peeling Painted Wall

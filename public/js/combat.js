@@ -4,6 +4,8 @@ import { mat, mesh, pivot, damp } from './util.js';
 const TARGET_Y = 1.75, HIT_RADIUS = 0.6, SLASH_REACH = 2.7;
 const STAR_SPEED = 28, STAR_GRAVITY = 5, STAR_LIFE = 3, AIM_RANGE = 40, AIM_CONE = 0.6;
 const COUNT = 9, FIELD_MIN = 12, FIELD_MAX = 55, SPAWN_CLEARANCE = 10;
+const STAR_DAMAGE = 18, SLASH_DAMAGE = 32, FOE_REACH = 3.3, FOE_Y = 2, FOE_RADIUS = 0.95, FOE_BIAS = 0.6;
+const STORM_RANGE = 45, STORM_STARS = 10;
 const GOLD_CHANCE = 0.2, GOLD_LIFE = 14, DOWN_TIME = 1.2;
 const _aim = new THREE.Vector3();
 
@@ -35,13 +37,15 @@ function starGeometry() {
   return geo;
 }
 
-// onHit({ kind: 'star' | 'slash', gold, x, z, distance })
-export function createCombat(scene, world, onHit) {
-  const wood = mat(0x6e5236, 0.9), straw = mat(0xc9b27a, 0.95);
-  const face = mat(0xffffff, 0.9, 0, { map: targetTexture('#e9dfc8', '#b3261e') });
-  const goldFace = mat(0xffffff, 0.35, 0.3, { map: targetTexture('#ffd75a', '#8a5a00'), emissive: 0x5a3c00 });
-  const goldRim = mat(0xe0b040, 0.4, 0.5);
-  const plainMats = [straw, face, face], goldMats = [goldRim, goldFace, goldFace];
+// onHit({ kind: 'star' | 'slash', gold, x, z, distance }) is for targets; rivals report their own hits.
+export function createCombat(scene, world, rivals, onHit) {
+  const wood = mat(0x6e5236, 0.9);
+  const face = mat(0xffffff, 0.9, 0, { map: targetTexture('#fff3da', '#ff2f22'), emissive: 0xffffff,
+    emissiveMap: targetTexture('#4a4238', '#ff2f22'), emissiveIntensity: 0.55 });
+  const goldFace = mat(0xffffff, 0.35, 0.3, { map: targetTexture('#ffd75a', '#8a5a00'), emissive: 0xffa800, emissiveIntensity: 0.9 });
+  const goldRim = mat(0xe0b040, 0.4, 0.5, { emissive: 0xffb020, emissiveIntensity: 2.5 });
+  const rim = mat(0xc9b27a, 0.8, 0, { emissive: 0xff3a24, emissiveIntensity: 2 });
+  const plainMats = [rim, face, face], goldMats = [goldRim, goldFace, goldFace];
   const postGeo = new THREE.CylinderGeometry(0.06, 0.07, TARGET_Y, 10);
   const discGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.1, 28);
   discGeo.rotateX(Math.PI / 2);
@@ -93,8 +97,29 @@ export function createCombat(scene, world, onHit) {
     onHit({ kind, gold: target.gold, x: target.x, z: target.z, distance });
   }
 
-  // Throws toward the nearest standing target inside the aim cone, otherwise straight ahead.
-  function throwStar(origin, forward, carry) {
+  // `aim` is a world point, or null to throw straight ahead.
+  function launch(origin, forward, carry, aim, damage) {
+    const vel = new THREE.Vector3();
+    if (aim) {
+      const time = aim.sub(origin).length() / STAR_SPEED;
+      vel.copy(aim).divideScalar(time);
+      vel.y += 0.5 * STAR_GRAVITY * time;
+    } else {
+      vel.copy(forward).multiplyScalar(STAR_SPEED).add(carry);
+      vel.y += 2;
+    }
+    const star = mesh(starGeo, starMat, scene, origin.x, origin.y, origin.z);
+    stars.push({ mesh: star, vel, damage, life: STAR_LIFE, stuck: false, fromX: origin.x, fromZ: origin.z });
+  }
+
+  // where to throw to hit a rival who keeps riding the same way
+  function leadFoe(foe, origin) {
+    const time = Math.hypot(foe.x - origin.x, foe.z - origin.z) / STAR_SPEED;
+    return _aim.set(foe.x + foe.vx * time, FOE_Y, foe.z + foe.vz * time);
+  }
+
+  // Throws at the nearest rival or target inside the aim cone, preferring rivals; otherwise straight ahead.
+  function throwStar(origin, forward, carry, power) {
     let best = null, bestDist = AIM_RANGE;
     for (const target of targets) {
       if (target.state !== 'up') continue;
@@ -102,23 +127,33 @@ export function createCombat(scene, world, onHit) {
       const dist = Math.hypot(dx, dz);
       if (dist < bestDist && dist > 1 && (dx * forward.x + dz * forward.z) / dist > AIM_CONE) { best = target; bestDist = dist; }
     }
-    const vel = new THREE.Vector3();
-    if (best) {
-      _aim.set(best.x, TARGET_Y, best.z).sub(origin);
-      const time = _aim.length() / STAR_SPEED;
-      vel.copy(_aim).divideScalar(time);
-      vel.y += 0.5 * STAR_GRAVITY * time;
-    } else {
-      vel.copy(forward).multiplyScalar(STAR_SPEED).add(carry);
-      vel.y += 2;
+    let foe = null;
+    for (const f of rivals.active) {
+      const dx = f.x - origin.x, dz = f.z - origin.z, dist = Math.hypot(dx, dz);
+      if (dist * FOE_BIAS < bestDist && (dist < 3 || (dx * forward.x + dz * forward.z) / dist > AIM_CONE)) { foe = f; bestDist = dist * FOE_BIAS; }
     }
-    const star = mesh(starGeo, starMat, scene, origin.x, origin.y, origin.z);
-    stars.push({ mesh: star, vel, life: STAR_LIFE, stuck: false, fromX: origin.x, fromZ: origin.z });
+    const aim = foe ? leadFoe(foe, origin) : best ? _aim.set(best.x, TARGET_Y, best.z) : null;
+    launch(origin, forward, carry, aim, STAR_DAMAGE * power);
   }
 
-  function slashAt(position) {
+  // One star at each of the nearest rivals and targets, all the way round.
+  function storm(origin, forward, damage) {
+    const near = (o) => Math.hypot(o.x - origin.x, o.z - origin.z);
+    const marks = [...rivals.active.map((foe) => ({ foe, dist: near(foe) * FOE_BIAS })),
+      ...targets.filter((t) => t.state === 'up').map((target) => ({ target, dist: near(target) }))]
+      .filter((m) => m.dist < STORM_RANGE).sort((a, b) => a.dist - b.dist).slice(0, STORM_STARS);
+    for (const m of marks) {
+      launch(origin, forward, null, m.foe ? leadFoe(m.foe, origin) : _aim.set(m.target.x, TARGET_Y, m.target.z), damage);
+    }
+  }
+
+  // Cuts everything within reach of the horse.
+  function slashAt(position, { power = 1, reach = 0, damage = SLASH_DAMAGE, kind = 'slash' } = {}) {
     for (const target of targets) {
-      if (Math.hypot(target.x - position.x, target.z - position.z) < SLASH_REACH) knock(target, 'slash', 0);
+      if (Math.hypot(target.x - position.x, target.z - position.z) < Math.max(reach, SLASH_REACH)) knock(target, 'slash', 0);
+    }
+    for (const foe of rivals.active) {
+      if (Math.hypot(foe.x - position.x, foe.z - position.z) < Math.max(reach, FOE_REACH)) rivals.hurt(foe, damage * power, kind);
     }
   }
 
@@ -127,6 +162,13 @@ export function createCombat(scene, world, onHit) {
     star.vel.y -= STAR_GRAVITY * dt;
     p.addScaledVector(star.vel, dt);
     star.mesh.rotation.y += 32 * dt;
+    for (const foe of rivals.active) {
+      if (Math.hypot(foe.x - p.x, FOE_Y - p.y, foe.z - p.z) < FOE_RADIUS) {
+        rivals.hurt(foe, star.damage, 'star');
+        star.life = 0;
+        return;
+      }
+    }
     for (const target of targets) {
       if (target.state !== 'up') continue;
       if (Math.hypot(target.x - p.x, TARGET_Y - p.y, target.z - p.z) < HIT_RADIUS) {
@@ -173,5 +215,5 @@ export function createCombat(scene, world, onHit) {
   }
 
   reset({ x: 0, z: 0 });
-  return { targets, throwStar, slashAt, update, reset };
+  return { targets, throwStar, storm, slashAt, update, reset };
 }

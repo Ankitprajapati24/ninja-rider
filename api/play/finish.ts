@@ -3,16 +3,18 @@ import { handle, HttpError, int, json, readJson, uuid } from '../_lib/http.js';
 import { requirePlayer } from '../_lib/auth.js';
 import { bestScores, publicRows } from '../_lib/scores.js';
 
-// A round lasts 90 s of game time (gold targets add more), so real time can never be shorter.
-const MIN_ROUND = 85, CLOCK_SLACK = 5, MAX_POINTS_PER_SECOND = 2000;
+// A battle ends when the player wins or falls. Nobody can score in the first seconds: the first rival is still far away.
+const MIN_ROUND = 5, CLOCK_SLACK = 5, MAX_POINTS_PER_SECOND = 2000;
 
-// POST /api/play/finish { playerId, playId, score, duration, targets, gold, hurdles, orbs, bestCombo }
+// POST /api/play/finish { playerId, playId, score, duration, knockouts, targets, gold, hurdles, orbs, bestCombo }
 export const POST = handle(async (request) => {
   const body = await readJson(request);
   const player = await requirePlayer(request, uuid(body.playerId, 'playerId'));
   const playId = uuid(body.playId, 'playId');
   const score = int(body.score, 0, 1_000_000, 'score');
   const duration = int(body.duration, 0, 1800, 'duration');
+  // sent by the fighting version of the game; only used to check the round, not stored
+  const knockouts = int(body.knockouts ?? 0, 0, 2000, 'knockouts');
   const targets = int(body.targets, 0, 2000, 'targets');
   const gold = int(body.gold, 0, 2000, 'gold');
   const hurdles = int(body.hurdles, 0, 2000, 'hurdles');
@@ -31,7 +33,7 @@ export const POST = handle(async (request) => {
   const flagged = duration < MIN_ROUND
     || play.elapsed + CLOCK_SLACK < duration
     || score > duration * MAX_POINTS_PER_SECOND
-    || (score > 0 && targets + hurdles + orbs === 0);
+    || (score > 0 && knockouts + targets + hurdles + orbs === 0);
 
   await query(
     `UPDATE plays SET finished_at = now(), score = $3, duration_s = $4, targets = $5, gold = $6, hurdles = $7,

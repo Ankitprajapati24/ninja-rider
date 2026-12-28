@@ -1,5 +1,5 @@
-const ROUND_TIME = 90, COUNTDOWN = 3, FINAL_STRETCH = 10;
-const COMBO_WINDOW = 5, COMBO_STEP = 0.5, MAX_MULTIPLIER = 5;
+const COUNTDOWN = 3;
+const COMBO_WINDOW = 6, COMBO_STEP = 0.5, MAX_MULTIPLIER = 5;
 const BEST_KEY = 'ninjaRider.best';
 const OVERLAYS = ['menu', 'paused', 'over']; // element ids, named after the state that shows them
 
@@ -11,48 +11,36 @@ function saveBest(value) {
   try { localStorage.setItem(BEST_KEY, String(value)); } catch { /* not persisted */ }
 }
 
-const formatTime = (seconds) => {
-  const s = Math.max(0, Math.ceil(seconds));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-};
-const multiplierFor = (combo) => Math.min(MAX_MULTIPLIER, 1 + Math.max(0, combo - 1) * COMBO_STEP);
+const formatTime = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds) % 60).padStart(2, '0')}`;
 export const formatScore = (value) => value.toLocaleString('en-US');
+const multiplierFor = (combo) => Math.min(MAX_MULTIPLIER, 1 + Math.max(0, combo) * COMBO_STEP);
 
-// Round state, scoring and the menu / countdown / pause / results screens.
-// hooks: { onStart(), onEnd(result), banner(text, kind) }
+// The state of one battle, its score, and the menu / countdown / pause / results screens.
+// What happens inside the battle is decided in battle.js.
+// hooks: { onStart(), onEnd(result), onMenu(), banner(text, kind) }
 export function createGame(audio, hooks) {
   const $ = (id) => document.getElementById(id);
-  const game = {
-    state: 'menu', score: 0, time: ROUND_TIME, played: 0, countdown: 0, combo: 0, comboTime: 0, best: loadBest(),
-    stats: { targets: 0, gold: 0, hurdles: 0, orbs: 0, bestCombo: 0 },
-  };
-  const shown = { score: -1, time: '', mult: -1, fill: -1 };
-
-  const multiplier = () => Math.min(MAX_MULTIPLIER, 1 + game.combo * COMBO_STEP);
+  const fresh = () => ({ score: 0, played: 0, combo: 0, comboTime: 0, countdown: COUNTDOWN });
+  const freshStats = () => ({ knockouts: 0, waves: 0, dodges: 0, orbs: 0, bestCombo: 0 });
+  const game = { state: 'menu', best: loadBest(), ...fresh(), stats: freshStats() };
 
   function setState(state) {
     game.state = state;
     document.body.dataset.state = state;
     for (const name of OVERLAYS) $(name).hidden = name !== state;
+    // every screen opens with its main button chosen, so Enter or Space goes on
+    ({ menu: $('startBtn'), paused: $('resumeBtn'), over: $('againBtn') })[state]?.focus({ preventScroll: true });
   }
 
   function render() {
-    const time = formatTime(game.time), mult = multiplier();
-    const fill = Math.round(Math.max(0, game.comboTime / COMBO_WINDOW) * 100);
-    if (game.score !== shown.score) { shown.score = game.score; $('score').textContent = formatScore(game.score); }
-    if (time !== shown.time) {
-      shown.time = time;
-      $('time').textContent = time;
-      $('time').classList.toggle('low', game.time <= FINAL_STRETCH);
-    }
-    if (mult !== shown.mult) { shown.mult = mult; $('combo').textContent = `×${mult}`; }
-    if (fill !== shown.fill) { shown.fill = fill; $('comboFill').style.width = `${fill}%`; }
+    $('score').textContent = formatScore(game.score);
+    $('comboNow').hidden = game.combo < 2;
+    $('comboNow').textContent = `Combo ×${multiplierFor(game.combo)}`;
   }
 
   function start() {
     audio.unlock();
-    Object.assign(game, { score: 0, time: ROUND_TIME, played: 0, combo: 0, comboTime: 0, countdown: COUNTDOWN });
-    game.stats = { targets: 0, gold: 0, hurdles: 0, orbs: 0, bestCombo: 0 };
+    Object.assign(game, fresh(), { stats: freshStats() });
     hooks.onStart();
     setState('countdown');
     render();
@@ -61,39 +49,38 @@ export function createGame(audio, hooks) {
     audio.setIntensity(1);
   }
 
-  function finish() {
-    const record = game.score > game.best;
+  // won: every wave is beaten; otherwise the player's health ran out
+  function finish(won) {
+    const record = game.score > game.best, { stats } = game;
     if (record) {
       game.best = game.score;
       saveBest(game.best);
     }
+    $('overTitle').textContent = won ? 'Victory!' : 'Defeated';
+    $('overText').textContent = won ? 'The warlord has fallen. The valley is free.'
+      : `${stats.waves < stats.totalWaves ? `You beat ${stats.waves} of ${stats.totalWaves} waves.` : 'You beat every wave, but the warlord won.'} Jump when you see the red ! to dodge.`;
+    $('over').classList.toggle('won', won);
     $('finalScore').textContent = formatScore(game.score);
-    $('finalBest').textContent = formatScore(game.best);
-    $('menuBest').textContent = formatScore(game.best);
+    $('finalBest').textContent = $('menuBest').textContent = formatScore(game.best);
     $('newBest').hidden = !record;
-    $('statTargets').textContent = game.stats.targets;
-    $('statGold').textContent = game.stats.gold;
-    $('statHurdles').textContent = game.stats.hurdles;
-    $('statOrbs').textContent = game.stats.orbs;
-    $('statCombo').textContent = `×${multiplierFor(game.stats.bestCombo)}`;
+    $('statKos').textContent = stats.knockouts;
+    $('statWaves').textContent = `${Math.min(stats.waves, stats.totalWaves)}/${stats.totalWaves}`;
+    $('statDodges').textContent = stats.dodges;
+    $('statCombo').textContent = `×${multiplierFor(stats.bestCombo - 1)}`;
+    $('statTime').textContent = formatTime(game.played);
     setState('over');
     audio.setIntensity(0);
-    audio.over();
-    if (record && game.score > 0) audio.record();
+    if (won) audio.record(); else audio.over();
     hooks.onEnd({
-      score: game.score,
-      duration: Math.round(game.played),
-      targets: game.stats.targets,
-      gold: game.stats.gold,
-      hurdles: game.stats.hurdles,
-      orbs: game.stats.orbs,
-      bestCombo: multiplierFor(game.stats.bestCombo),
+      score: game.score, duration: Math.round(game.played), knockouts: stats.knockouts,
+      targets: 0, gold: 0, hurdles: 0, orbs: stats.orbs, bestCombo: multiplierFor(stats.bestCombo - 1),
     });
   }
 
   function toMenu() {
     setState('menu');
     audio.setIntensity(0);
+    hooks.onMenu();
   }
 
   function pause() { if (game.state === 'playing') setState('paused'); }
@@ -101,23 +88,19 @@ export function createGame(audio, hooks) {
 
   // Adds `base` points scaled by the current combo and extends the combo.
   function award(base) {
-    const mult = multiplier();
-    const points = Math.round((base * mult) / 10) * 10;
+    const mult = multiplierFor(game.combo), points = Math.round((base * mult) / 10) * 10;
     game.score += points;
     game.combo++;
     game.comboTime = COMBO_WINDOW;
     game.stats.bestCombo = Math.max(game.stats.bestCombo, game.combo);
-    const next = multiplier();
-    if (next > mult && Number.isInteger(next)) {
-      hooks.banner(`Combo ×${next}`, 'combo');
-      audio.combo(next);
-    }
+    render();
     return { points, mult };
   }
 
   function breakCombo() {
     game.combo = 0;
     game.comboTime = 0;
+    render();
   }
 
   function updateCountdown(dt) {
@@ -129,7 +112,6 @@ export function createGame(audio, hooks) {
       hooks.banner(String(after), 'count');
       audio.countdown(false);
     } else {
-      hooks.banner('Ride!', 'count');
       audio.countdown(true);
       setState('playing');
     }
@@ -138,23 +120,11 @@ export function createGame(audio, hooks) {
   function update(dt) {
     if (game.state === 'countdown') return updateCountdown(dt);
     if (game.state !== 'playing') return;
-    const before = game.time;
-    game.time -= dt;
     game.played += dt;
     if (game.comboTime > 0) {
       game.comboTime -= dt;
       if (game.comboTime <= 0) breakCombo();
     }
-    audio.setIntensity(game.time <= FINAL_STRETCH ? 2 : 1);
-    if (game.time <= FINAL_STRETCH && game.time > 0 && Math.ceil(game.time) !== Math.ceil(before)) audio.tick();
-    if (before > FINAL_STRETCH && game.time <= FINAL_STRETCH) hooks.banner('10 seconds!', 'warn');
-    if (game.time <= 0) {
-      game.time = 0;
-      render();
-      finish();
-      return;
-    }
-    render();
   }
 
   $('resumeBtn').addEventListener('click', resume);
@@ -165,8 +135,8 @@ export function createGame(audio, hooks) {
 
   return {
     get state() { return game.state; },
+    get played() { return game.played; },
     stats: () => game.stats,
-    addTime(seconds) { game.time += seconds; },
-    start, toMenu, pause, resume, award, breakCombo, update,
+    start, finish, toMenu, pause, resume, award, breakCombo, update,
   };
 }

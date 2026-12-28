@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { damp } from './util.js';
+import { heightAt, rideHeight } from './land.js';
 
-const TRAIL_LENGTH = 14;
+const TRAIL_LENGTH = 14, RING_LIFE = 0.55;
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
 const _s = new THREE.Vector3(), _c = new THREE.Color(), _v = new THREE.Vector3();
@@ -48,8 +49,9 @@ function createPool(scene, geometry, material, size, behaviour) {
       p.vel.y -= behaviour.gravity * dt;
       p.vel.multiplyScalar(Math.exp(-behaviour.drag * dt));
       p.pos.addScaledVector(p.vel, dt);
-      if (p.pos.y < 0.02) {
-        p.pos.y = 0.02;
+      const floor = heightAt(p.pos.x, p.pos.z) + 0.02;
+      if (p.pos.y < floor) {
+        p.pos.y = floor;
         p.vel.set(p.vel.x * 0.4, 0, p.vel.z * 0.4);
         p.spin.multiplyScalar(0.5);
       }
@@ -69,17 +71,47 @@ function createPool(scene, geometry, material, size, behaviour) {
   return { spawn, update };
 }
 
+// Soft puffs that always face the camera.
+function dustMaterial() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d'), fade = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+  fade.addColorStop(0, 'rgba(255,255,255,0.8)');
+  fade.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = fade;
+  g.fillRect(0, 0, 64, 64);
+  const material = new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(c), transparent: true, opacity: 0.3, depthWrite: false });
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
+      .replace('#include <defaultnormal_vertex>', 'vec3 transformedNormal = normalMatrix * objectNormal;')
+      .replace('#include <project_vertex>', `vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        mvPosition.xy += position.xy * length(instanceMatrix[0].xyz);
+        gl_Position = projectionMatrix * mvPosition;`);
+  };
+  return material;
+}
+
+// Heights passed to these effects are above the ground at that spot.
 export function createEffects(scene, camera) {
   const chips = createPool(scene, new THREE.BoxGeometry(1, 0.35, 1), new THREE.MeshLambertMaterial(), 240,
     { gravity: 11, drag: 0.6, puff: false });
   const sparks = createPool(scene, new THREE.OctahedronGeometry(0.5, 0),
     new THREE.MeshBasicMaterial({ toneMapped: false }), 160, { gravity: 1.5, drag: 2.2, puff: false });
-  const dust = createPool(scene, new THREE.IcosahedronGeometry(1, 1),
-    new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.2, depthWrite: false }), 120,
+  const dust = createPool(scene, new THREE.PlaneGeometry(2.6, 2.6), dustMaterial(), 120,
     { gravity: -0.4, drag: 2.5, puff: true });
 
   const vel = new THREE.Vector3();
   const randomDir = (speed, up) => vel.set(Math.random() - 0.5, Math.random() * up, Math.random() - 0.5).normalize().multiplyScalar(speed * (0.4 + Math.random() * 0.8));
+
+  // --- a glowing ring that spreads over the ground
+  const ringMat = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending, toneMapped: false });
+  const ringMesh = new THREE.Mesh(new THREE.RingGeometry(0.91, 1, 64), ringMat);
+  ringMesh.rotation.x = -Math.PI / 2;
+  ringMesh.visible = false;
+  scene.add(ringMesh);
+  let ringTime = 0, ringRadius = 1;
 
   // --- katana trail: a ribbon between the blade's base and tip over the last few frames
   const trailPos = new Float32Array(TRAIL_LENGTH * 2 * 3);
@@ -123,21 +155,30 @@ export function createEffects(scene, camera) {
 
   return {
     burst(x, y, z, colors, count = 22, speed = 5) {
+      y += rideHeight(x, z);
       for (let i = 0; i < count; i++) {
         chips.spawn(_v.set(x, y, z), randomDir(speed, 1.4), colors[i % colors.length], 0.05 + Math.random() * 0.06, 0.9 + Math.random() * 0.6);
       }
     },
     sparkle(x, y, z, color, count = 26, speed = 4) {
+      y += rideHeight(x, z);
       for (let i = 0; i < count; i++) {
         sparks.spawn(_v.set(x, y, z), randomDir(speed, 1), color, 0.04 + Math.random() * 0.05, 0.5 + Math.random() * 0.5);
       }
     },
-    puff(x, z, spread = 0.4, count = 2) {
+    puff(x, z, spread = 0.4, count = 2, color = 0xd8c7a2) {
+      const y = rideHeight(x, z) + 0.1;
       for (let i = 0; i < count; i++) {
-        _v.set(x + (Math.random() - 0.5) * spread, 0.1, z + (Math.random() - 0.5) * spread);
+        _v.set(x + (Math.random() - 0.5) * spread, y, z + (Math.random() - 0.5) * spread);
         dust.spawn(_v, vel.set((Math.random() - 0.5) * 0.8, 0.4 + Math.random() * 0.4, (Math.random() - 0.5) * 0.8),
-          0xd8c7a2, 0.16 + Math.random() * 0.12, 0.6 + Math.random() * 0.4);
+          color, 0.16 + Math.random() * 0.12, 0.6 + Math.random() * 0.4);
       }
+    },
+    ring(x, z, color, radius) {
+      ringMesh.position.set(x, rideHeight(x, z) + 0.15, z);
+      ringMat.color.set(color);
+      ringRadius = radius;
+      ringTime = RING_LIFE;
     },
     shake(amount) { shakeAmount = Math.min(0.5, shakeAmount + amount); },
     // call before the camera controls move the camera
@@ -153,6 +194,11 @@ export function createEffects(scene, camera) {
       chips.update(dt);
       sparks.update(dt);
       dust.update(dt);
+      ringTime = Math.max(0, ringTime - dt);
+      ringMesh.visible = ringTime > 0;
+      const u = 1 - ringTime / RING_LIFE;
+      ringMesh.scale.setScalar(Math.max(0.01, ringRadius * (1 - (1 - u) ** 3)));
+      ringMat.opacity = 1 - u * u;
     },
   };
 }

@@ -11,10 +11,10 @@ What was built is in [RECORD.md](RECORD.md).
 - Work on this computer, with files open in VS Code.
 - Nothing is pushed or deployed without Ankit's yes.
 
-## Steps
-1. Fights, characters, controls and look: built, waiting for Ankit to play it.
-2. Live rooms for 2 to 4 friends by link (Cloudflare Durable Object): starts when Ankit says yes.
-3. Ideas for later: race a friend's ghost, daily challenge, power-ups.
+## New direction (28 December 2026)
+Ankit wants a warrior adventure inspired by Osman Ghazi, Ottoman Warrior Legend, Sword Fighting Battle, Ertugrul Gazi Horse Riding, Medieval War Games and Action RPG: their camera views, riding, levels, tasks and rewards. Not a copy of any of them. Ankit said the game so far is not good enough.
+
+Proposed, waiting for approval: a first part with 3 levels, a new camera, better riding and sword fighting, and gold with a small shop. Then 7 more levels, then friend rooms.
 
 ## Open questions
 - Scores are much higher now than on the live leaderboard (old best 7,530). Start the board fresh at launch?

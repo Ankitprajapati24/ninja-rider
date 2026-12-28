@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 
+const MARKER_FROM = 9, EDGE = 0.86;
 const RADAR_RANGE = 60, POPUP_LIFE = 1.1, POPUP_RISE = 1.4, BANNER_TIME = 1100;
 const _v = new THREE.Vector3();
 
@@ -68,7 +69,7 @@ export function createHud() {
     return [size / 2 - left * scale, size / 2 - ahead * scale];
   }
 
-  function drawRadar(rider, targets, hurdles, orbs, foes) {
+  function drawRadar(rider, orbs, foes) {
     const sin = Math.sin(rider.yaw), cos = Math.cos(rider.yaw), c = size / 2;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, size, size);
@@ -83,14 +84,7 @@ export function createHud() {
     g.arc(c, c, (c - 8) / 2, 0, Math.PI * 2);
     g.stroke();
 
-    g.fillStyle = '#f4ead8';
-    for (const h of hurdles) {
-      const [px, py] = plot(h.x, h.z, rider, sin, cos);
-      g.globalAlpha = h.cooldown > 0 ? 0.3 : 0.9;
-      g.fillRect(px - 4, py - 1.5, 8, 3);
-    }
-    g.globalAlpha = 1;
-    g.fillStyle = '#8fe3ff';
+    g.fillStyle = '#5fe07c';
     for (const o of orbs) {
       if (!o.active) continue;
       const [px, py] = plot(o.x, o.z, rider, sin, cos);
@@ -98,23 +92,14 @@ export function createHud() {
       g.arc(px, py, 2.5, 0, Math.PI * 2);
       g.fill();
     }
-    for (const t of targets) {
-      if (t.state !== 'up') continue;
-      const [px, py] = plot(t.x, t.z, rider, sin, cos);
-      g.globalAlpha = 1;
-      g.fillStyle = t.gold ? '#ffd75a' : '#ff5a4d';
-      g.beginPath();
-      g.arc(px, py, t.gold ? 4.5 : 3, 0, Math.PI * 2);
-      g.fill();
-    }
-    g.globalAlpha = 1;
-    g.fillStyle = '#ff8a1f';
+    g.fillStyle = '#ff5a4d';
     for (const f of foes) {
       const [px, py] = plot(f.x, f.z, rider, sin, cos);
       g.save();
       g.translate(px, py);
       g.rotate(Math.PI / 4);
-      g.fillRect(-4.5, -4.5, 9, 9);
+      const half = f.boss ? 6.5 : 4.5;
+      g.fillRect(-half, -half, half * 2, half * 2);
       g.restore();
     }
     g.fillStyle = '#f4ead8';
@@ -143,5 +128,73 @@ export function createHud() {
     hurtEl.className = 'show';
   }
 
-  return { vitals, flash, popup, banner, clear, updatePopups, drawRadar };
+  // --- what to do now, at the top of the screen
+  const goal = document.getElementById('objective'), goalTitle = document.getElementById('goalTitle'), goalText = document.getElementById('goalText'), pips = document.getElementById('pips');
+  let shownGoal = '';
+  function objective(title, text, left = 0, total = 0) {
+    const key = `${title}|${text}|${left}|${total}`;
+    if (key === shownGoal) return;
+    shownGoal = key;
+    goalTitle.textContent = title;
+    goalTitle.classList.toggle('training', title.startsWith('Training'));
+    goalText.textContent = text;
+    pips.replaceChildren(...Array.from({ length: total }, (_, i) => Object.assign(document.createElement('i'), { className: i < left ? 'up' : 'down' })));
+    pips.setAttribute('aria-label', total ? `${left} of ${total} enemies left` : '');
+    goal.classList.remove('pop');
+    void goal.offsetWidth;
+    goal.classList.add('pop');
+  }
+
+  // --- the whole battle from start to finish; now is the wave being fought, or -1 during training
+  const road = document.getElementById('road');
+  function progress(now, total) {
+    road.replaceChildren(...Array.from({ length: total }, (_, i) => Object.assign(document.createElement('li'), {
+      textContent: i < total - 1 ? String(i + 1) : 'Warlord', className: i < now ? 'done' : i === now ? 'now' : '' })));
+  }
+
+  // --- a short hint for this very moment: which button to press
+  const promptEl = document.getElementById('prompt'), promptKey = document.getElementById('promptKey'), promptText = document.getElementById('promptText');
+  let shownPrompt = '';
+  function prompt(button, text, kind = '') {
+    const key = `${button}|${text}`;
+    if (key === shownPrompt) return;
+    shownPrompt = key;
+    promptEl.hidden = !text;
+    promptEl.className = `ingame ${kind}`;
+    promptKey.textContent = button;
+    promptText.textContent = text;
+  }
+
+  // --- a marker on every enemy that is far away, or an arrow at the edge when it is out of view
+  const markers = document.getElementById('markers'), marks = [];
+  function updateMarkers(foes, rider, camera) {
+    while (marks.length < foes.length) {
+      const el = document.createElement('div');
+      el.append(document.createElement('i'), document.createElement('span'));
+      markers.append(el);
+      marks.push(el);
+    }
+    marks.forEach((el, i) => {
+      const foe = foes[i], dist = foe ? Math.hypot(foe.x - rider.x, foe.z - rider.z) : 0;
+      if (!foe) { el.hidden = true; return; }
+      _v.set(foe.x, foe.ground + 3.9 * foe.size, foe.z).project(camera);
+      const behind = _v.z > 1, inView = !behind && Math.abs(_v.x) < 0.95 && Math.abs(_v.y) < 0.95;
+      el.hidden = inView && dist < MARKER_FROM;
+      if (el.hidden) return;
+      let x = _v.x, y = _v.y;
+      if (!inView) {
+        if (behind) { x = -x; y = -Math.abs(y) - 0.2; }
+        const k = EDGE / Math.max(Math.abs(x), Math.abs(y), 1e-3);
+        x *= k;
+        y = Math.max(-0.45, Math.min(0.6, y * k)); // clear of the panels and the thumbs
+      }
+      el.className = `${inView ? 'far' : 'edge'}${foe.boss ? ' boss' : ''}`;
+      el.style.transform = `translate(-50%, -50%) translate(${((x + 1) / 2) * window.innerWidth}px, ${((1 - y) / 2) * window.innerHeight}px)`;
+      el.firstChild.style.transform = inView ? '' : `rotate(${Math.atan2(x, y)}rad)`;
+      const text = `${Math.round(dist)} m`;
+      if (el.lastChild.textContent !== text) el.lastChild.textContent = text;
+    });
+  }
+
+  return { objective, progress, prompt, updateMarkers, vitals, flash, popup, banner, clear, updatePopups, drawRadar };
 }

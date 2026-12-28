@@ -15,7 +15,7 @@ import { timeById } from './times.js';
 import { FIGHTERS, fighterById } from './fighters.js';
 import { takePortraits } from './portraits.js';
 import { createCombat } from './combat.js';
-import { createHurdles } from './hurdles.js';
+import { createBattle, WAVES } from './battle.js';
 import { createOrbs } from './orbs.js';
 import { createEffects } from './effects.js';
 import { createAudio } from './audio.js';
@@ -27,16 +27,14 @@ import { createUi } from './ui.js';
 const WALK = 1.7, TROT = 4.3, GALLOP = 12;
 const ACCEL = 5, BRAKE = 6.5, JUMP_SPEED = 5.4, GRAVITY = 13, REAR_TIME = 1.9;
 const RIDER_RADIUS = 0.55;
-const SLASH_POINTS = 250, STAR_POINTS = 100, RANGE_BONUS = 5, MAX_RANGE_BONUS = 150;
-const GOLD_FACTOR = 3, GOLD_TIME = 5, HURDLE_POINTS = 150, ORB_POINTS = 75, HIGH_ORB_POINTS = 125, STUMBLE = 0.35;
-const HIT_POINTS = 50, KO_POINTS = 500, DODGE_POINTS = 100;
+const HIT_POINTS = 50, KO_POINTS = 500, BOSS_POINTS = 3000, WAVE_POINTS = 500, DODGE_POINTS = 100;
 const MAX_RAGE = 100, RAGE = { slash: 22, star: 12, target: 7, orb: 10, hurt: 9, dodge: 12 };
 const STICK_DEAD = 0.2;
-const ORB_HEAL = 10, DOWN_TIME = 2.2, GUARD_TIME = 1.8, SPECIAL_TICK = 0.12;
+const ORB_HEAL = 25, WAVE_HEAL = 0.4, FALL_TIME = 1.6, SPECIAL_TICK = 0.12;
 const BASE_FOV = 54, GALLOP_FOV = 64,
   // the camera: behind and just above the right shoulder, further back at a gallop and in a fight
   NEAR_DIST = 4.6, FAR_DIST = 6.3, FIGHT_DIST = 1.1, SHOULDER = 0.75, LOOK_HEIGHT = 2.1, LOOK_AHEAD = 1.5, TILT = 1.46, FIGHT_RANGE = 11,
-  MOON_CAP = 40, WADE = 0.5, MAX_PIXELS = 1.1e6, WARM_UP = 3;
+  MOON_CAP = 40, WADE = 0.5, MAX_PIXELS = 1.1e6, LOBBY_FROM = [2.3, 1.75, 4.7], LOBBY_LOOK = 1.35, LOBBY_LIFT = 0.13, WARM_UP = 3;
 const UP = new THREE.Vector3(0, 1, 0);
 const ONE_SHOT = { Space: 'jump', KeyR: 'rear', KeyF: 'slash', KeyG: 'throw', KeyE: 'special' };
 const SCROLL_KEYS = ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
@@ -69,7 +67,7 @@ function start() {
   controls.addEventListener('start', () => { dragging = true; });
   controls.addEventListener('end', () => { dragging = false; chaseHold = 1.5; });
 
-  const START = { x: 0, z: 0, y: 0, vy: 0, yaw: 0, speed: 0, turn: 0, rearT: -1, grounded: true, down: 0, guard: 0, rage: 0, ground: 0 };
+  const START = { x: 0, z: 0, y: 0, vy: 0, yaw: 0, speed: 0, turn: 0, rearT: -1, grounded: true, down: 0, rage: 0, ground: 0 };
   const clock = new THREE.Clock();
   const rider = { ...START, hp: 100 };
   const stick = { active: false, x: 0, y: 0 }; // the phone thumb stick, each axis -1..1
@@ -89,7 +87,6 @@ function start() {
   const water = createWater(scene, world.terrain);
   const weather = createWeather(scene);
   const sky = createSky(scene, renderer);
-  const hurdles = createHurdles(scene, world, onHurdle);
   const rivals = createRivals(scene, world, { onStrikePlayer, onDodge, onHurt: onRivalHurt, onKo: onRivalKo, onSwing: () => audio.slash() });
   const combat = createCombat(scene, world, rivals, onTargetHit);
   const orbs = createOrbs(scene, world, onOrb);
@@ -103,15 +100,39 @@ function start() {
   });
   const { horse } = mount;
   const game = createGame(audio, {
-    onStart: resetRound,
+    onStart() {
+      resetRound();
+      game.stats().totalWaves = WAVES.length;
+      battle.begin(ui.training);
+    },
+    onMenu: () => {
+      resetRound();
+      showLobby();
+    },
     onEnd: (result) => {
       keys.clear();
+      battle.stop();
       ui.roundOver(result);
     },
     banner: hud.banner,
   });
-  const ui = createUi({ api, game, audio, onFighter: (id) => mount.setFighter(fighterById(id)), onTime: setTime });
+  const ui = createUi({ api, game, audio, onFighter: showFighter, onSkip: () => battle.skip(), onTime: setTime });
   api.visit();
+
+  // In the lobby the chosen fighter sits on the horse, seen from the front, and shows off a swing.
+  function showFighter(id) {
+    mount.setFighter(fighterById(id));
+    if (game.state !== 'menu') return;
+    rider.rearT = 0;
+    setTimeout(() => { if (game.state === 'menu') mount.rider.slash(); }, 2000);
+  }
+  function showLobby() {
+    controls.target.set(0, LOBBY_LOOK, 0);
+    camera.position.set(...LOBBY_FROM);
+    if (window.innerWidth < window.innerHeight) camera.position.multiplyScalar(1.4).setY(LOBBY_FROM[1]);
+    view.lobby = true;
+    resize();
+  }
 
   function setTime(id) {
     const time = timeById(id);
@@ -146,23 +167,8 @@ function start() {
   function onTargetHit(hit) {
     effects.burst(hit.x, 1.75, hit.z, TARGET_CHIPS, 26, 5);
     effects.shake(hit.kind === 'slash' ? 0.25 : 0.12);
-    if (game.state !== 'playing') return;
-    let base = hit.kind === 'slash' ? SLASH_POINTS
-      : STAR_POINTS + Math.min(MAX_RANGE_BONUS, Math.round(hit.distance) * RANGE_BONUS);
-    const stats = game.stats();
-    stats.targets++;
-    addRage(RAGE.target);
-    if (hit.gold) {
-      base *= GOLD_FACTOR;
-      stats.gold++;
-      game.addTime(GOLD_TIME);
-      effects.sparkle(hit.x, 1.75, hit.z, 0xffd75a, 40, 6);
-      audio.gold();
-    } else {
-      audio.hit();
-    }
-    const label = scoreLabel(game.award(base)) + (hit.gold ? ` +${GOLD_TIME}s` : '');
-    popup(label, hit.x, 2.3, hit.z, hit.gold ? 'gold' : '');
+    audio.hit();
+    battle.did(hit.kind);
   }
 
   // --- fighting
@@ -194,11 +200,11 @@ function start() {
     if (game.state !== 'playing') return;
     game.stats().knockouts++;
     addRage(RAGE[kind] ?? 0);
-    popup(`K.O. ${scoreLabel(game.award(KO_POINTS))}`, foe.x, 3.1, foe.z, 'gold');
+    popup(`K.O. ${scoreLabel(game.award(foe.boss ? BOSS_POINTS : KO_POINTS))}`, foe.x, 3.1, foe.z, 'gold');
   }
 
   function onStrikePlayer(foe, damage) {
-    if (game.state !== 'playing' || rider.guard > 0 || special) return;
+    if (game.state !== 'playing' || rider.down > 0 || special) return;
     rider.hp = Math.max(0, rider.hp - damage);
     addRage(RAGE.hurt);
     hud.flash();
@@ -207,16 +213,16 @@ function start() {
     effects.shake(0.4);
     audio.hurt();
     if (rider.hp > 0) return;
-    rider.down = DOWN_TIME;
+    rider.down = FALL_TIME; // moveRider ends the battle when this runs out
     rider.rearT = 0;
-    game.breakCombo();
-    hud.banner('Knocked down!', 'warn');
+    hud.banner('Defeated', 'warn');
     effects.ring(rider.x, rider.z, 0xff3a2a, 4);
   }
 
   function onDodge(foe) {
     if (game.state !== 'playing') return;
     addRage(RAGE.dodge);
+    game.stats().dodges++;
     popup(`Dodged! ${scoreLabel(game.award(DODGE_POINTS))}`, foe.x, 3, foe.z, 'orb');
     audio.clear();
   }
@@ -254,44 +260,55 @@ function start() {
     if (special.left <= 0) special = null;
   }
 
-  function onHurdle(type, hurdle) {
-    if (game.state !== 'playing') return;
-    if (type === 'clear') {
-      game.stats().hurdles++;
-      popup(scoreLabel(game.award(HURDLE_POINTS)), hurdle.x, 2.2, hurdle.z);
-      effects.sparkle(hurdle.x, 1.2, hurdle.z, 0xfff3d6, 18, 3);
-      audio.clear();
-    } else {
-      game.breakCombo();
-      rider.speed *= STUMBLE;
-      popup('Knocked!', hurdle.x, 1.8, hurdle.z, 'miss');
-      effects.burst(hurdle.x, 0.8, hurdle.z, [0xb3261e, 0xf1ece0], 16, 3);
-      effects.shake(0.35);
-      audio.knock();
-    }
-  }
-
   function onOrb(orb) {
-    const high = orb.y >= orbs.HIGH;
     game.stats().orbs++;
     rider.hp = Math.min(mount.fighter.health, rider.hp + ORB_HEAL);
-    addRage(RAGE.orb);
-    popup(scoreLabel(game.award(high ? HIGH_ORB_POINTS : ORB_POINTS)), orb.x, orb.y + 0.5, orb.z, 'orb');
-    effects.sparkle(orb.x, orb.y, orb.z, 0x8fe3ff, 30, 4);
+    popup(`+${ORB_HEAL} health`, orb.x, orb.y + 0.5, orb.z, 'heal');
+    effects.sparkle(orb.x, orb.y, orb.z, 0x7dff9a, 24, 4);
     audio.orb();
+  }
+
+  // --- the battle: training, waves, winning and losing
+  const battle = createBattle(audio, phone, {
+    banner: hud.banner,
+    objective: hud.objective,
+    progress: hud.progress,
+    spawn: (wave) => rivals.spawnWave(wave, rider, mount.fighter),
+    target: (on) => combat.showTarget(on, rider),
+    foesLeft: () => rivals.active.length,
+    onCleared(count) {
+      game.stats().waves = count;
+      const { points } = game.award(WAVE_POINTS);
+      rider.hp = Math.min(mount.fighter.health, rider.hp + mount.fighter.health * WAVE_HEAL);
+      hud.banner(count < WAVES.length ? `Wave ${count} cleared` : 'The warlord falls!', 'combo');
+      popup(`+${points}`, rider.x, 3.2, rider.z, 'gold');
+      audio.gold();
+    },
+    onWin: () => game.finish(true),
+  });
+
+  // One hint at a time: the button that matters most right now.
+  function showHint() {
+    const near = rivals.active.map((f) => ({ f, d: Math.hypot(f.x - rider.x, f.z - rider.z) })).sort((a, b) => a.d - b.d)[0];
+    const button = (key, label) => (phone ? label : key);
+    if (rivals.active.some((f) => f.state === 'windup')) hud.prompt(button('Space', 'Jump'), 'Dodge now!', 'danger');
+    else if (rider.rage >= MAX_RAGE) hud.prompt(button('E', 'Rage'), mount.fighter.special.name, 'rage');
+    else if (near && near.d < 4.5 * near.f.size) hud.prompt(button('F', 'Slash'), 'Strike!');
+    else if (near && near.d < 30) hud.prompt(button('G', 'Star'), 'Throw a star');
+    else hud.prompt('', '');
   }
 
   function resetRound() {
     Object.assign(rider, START, { hp: mount.fighter.health });
     special = null;
     keys.clear();
-    rivals.reset(mount.fighter);
+    rivals.reset();
     hud.clear();
-    hurdles.reset();
-    combat.reset(rider);
+    combat.reset();
     orbs.reset(rider);
     lift = 0;
-    Object.assign(view, { lead: 0, side: SHOULDER, fight: 0, bias: 0, clear: 1 });
+    Object.assign(view, { lead: 0, side: SHOULDER, fight: 0, bias: 0, clear: 1, lobby: false });
+    resize();
     world.terrain.refill(0, 0);
     forward.set(0, 0, 1);
     camera.position.set(-SHOULDER, LOOK_HEIGHT + 1, -NEAR_DIST);
@@ -309,6 +326,7 @@ function start() {
       rider.vy = JUMP_SPEED;
       rider.grounded = false;
       audio.jump();
+      battle.did('jump');
     } else if (action === 'rear' && rider.grounded && rider.rearT < 0 && rider.speed < 2.5) {
       rider.rearT = 0;
     } else if (action === 'slash' && !ninja.busy) {
@@ -335,10 +353,19 @@ function start() {
     if (e.code === 'KeyT') return ui.restart();
     if (game.state !== 'playing') return;
     keys.add(e.code);
+    lightKey(e.code, true);
     press(e.code);
   });
-  window.addEventListener('keyup', (e) => keys.delete(e.code));
-  window.addEventListener('blur', () => { keys.clear(); game.pause(); });
+  // the key list at the bottom lights up the keys being pressed
+  function lightKey(code, on) {
+    document.querySelector(`#keys [data-key="${code.replace('ShiftRight', 'ShiftLeft')}"]`)?.classList.toggle('down', on);
+  }
+  window.addEventListener('keyup', (e) => { keys.delete(e.code); lightKey(e.code, false); });
+  window.addEventListener('blur', () => {
+    for (const code of keys) lightKey(code, false);
+    keys.clear();
+    game.pause();
+  });
   document.addEventListener('visibilitychange', () => { if (document.hidden) game.pause(); });
   for (const button of document.querySelectorAll('button[data-key]')) {
     const code = button.dataset.key;
@@ -360,13 +387,9 @@ function start() {
   bindStick(stick, () => game.state === 'playing');
 
   function moveRider(dt) {
-    rider.guard = Math.max(0, rider.guard - dt);
     if (rider.down > 0) {
       rider.down -= dt;
-      if (rider.down <= 0) {
-        rider.hp = mount.fighter.health;
-        rider.guard = GUARD_TIME;
-      }
+      if (rider.down <= 0) return game.finish(false);
     }
     const rearing = rider.rearT >= 0 || rider.down > 0;
     const boost = special ? special.move.speed : 0;
@@ -390,6 +413,7 @@ function start() {
     const agility = (rider.grounded ? 1 : 0.35) * (1.5 - 0.5 * smoothstep(0, GALLOP, rider.speed));
     rider.yaw += rider.turn * agility * dt;
     forward.set(Math.sin(rider.yaw), 0, Math.cos(rider.yaw));
+    if (rider.speed > 1) battle.did('ride', rider.speed * dt);
     rider.x += forward.x * rider.speed * dt;
     rider.z += forward.z * rider.speed * dt;
 
@@ -429,8 +453,12 @@ function start() {
     lift = damp(lift, rider.ground, 9, dt);
   }
 
-  const orbit = new THREE.Spherical(), view = { lead: 0, side: 0, fight: 0, bias: 0, clear: 1 };
+  const orbit = new THREE.Spherical(), view = { lobby: false, lead: 0, side: 0, fight: 0, bias: 0, clear: 1 };
   function moveCamera(dt) {
+    if (game.state === 'menu') {
+      controls.update();
+      return;
+    }
     const pace = smoothstep(TROT, GALLOP, rider.speed), riding = game.state === 'playing' || game.state === 'countdown';
     // the closest rival pulls the view a little toward it, so a fight stays in frame
     let foe = null, near = FIGHT_RANGE;
@@ -475,27 +503,21 @@ function start() {
     }
   }
 
-  const readout = { speed: document.getElementById('speed'), gait: document.getElementById('gait') };
-  let shownSpeed = -1, shownGait = '';
-  function updateReadout() {
-    const kmh = Math.round(rider.speed * 3.6);
-    const gait = rider.rearT >= 0 ? 'rearing' : !rider.grounded ? 'airborne'
-      : rider.speed < 0.15 ? 'standing' : rider.speed < 2.6 ? 'walk' : rider.speed < 6.2 ? 'trot' : 'gallop';
-    if (kmh !== shownSpeed) { shownSpeed = kmh; readout.speed.textContent = `${kmh} km/h`; }
-    if (gait !== shownGait) { shownGait = gait; readout.gait.textContent = gait; }
-  }
-
   // big screens are drawn with a fixed number of pixels and scaled up, so they do not run slower
   function resize() {
     const fit = Math.sqrt(MAX_PIXELS / (window.innerWidth * window.innerHeight));
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxRatio, fit));
-    camera.aspect = window.innerWidth / window.innerHeight;
+    const w = window.innerWidth, h = window.innerHeight;
+    camera.aspect = w / h;
+    // in a tall lobby the panels sit below, so the rider moves up and further away
+    if (view.lobby && w < h) camera.setViewOffset(w, h, 0, h * LOBBY_LIFT, w, h);
+    else camera.clearViewOffset();
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
     post.setSize(window.innerWidth, window.innerHeight);
   }
   window.addEventListener('resize', resize);
-  resize();
+  showLobby();
 
   // shadows are redrawn on the frames when the road's reflection is not
   renderer.shadowMap.autoUpdate = false;
@@ -506,7 +528,7 @@ function start() {
     // a paused game freezes the simulation but the camera can still be orbited;
     // a heavy blow slows everything for an instant so it is felt
     hitStop = Math.max(0, hitStop - frame);
-    const dt = game.state === 'paused' ? 0 : hitStop > 0 ? frame * 0.12 : frame;
+    const dt = game.state === 'paused' ? 0 : hitStop > 0 ? frame * 0.12 : rider.down > 0 ? frame * 0.5 : frame;
     // the first seconds are uneven while the graphics card prepares, so they do not count
     if (game.state === 'playing' && game.played > WARM_UP) quality.update(delta);
     time += dt;
@@ -516,14 +538,15 @@ function start() {
       moveRider(dt);
       mount.update(dt, time, motion);
       if (playing) updateSpecial(dt);
-      rivals.update(dt, time, rider, game.played, playing, rider.down > 0);
+      if (playing) battle.update(dt);
+      rivals.update(dt, time, rider, playing);
       const ninja = mount.rider;
       ninja.bladeBase.getWorldPosition(bladeBase);
       ninja.bladeTip.getWorldPosition(bladeTip);
       effects.updateTrail(ninja.swinging && !special, bladeBase, bladeTip);
-      if (playing) hurdles.update(dt, rider);
       combat.update(dt, rider);
       orbs.update(dt, time, rider, playing);
+      orbs.show(game.state !== 'menu');
       effects.update(dt);
       if (horse.gait.steps !== lastSteps) {
         lastSteps = horse.gait.steps;
@@ -536,16 +559,17 @@ function start() {
     world.update(dt, time, horse.root.position);
     weather.update(time, camera);
     sky.update(time, camera);
-    controls.autoRotate = game.state === 'menu' || game.state === 'over';
+    controls.autoRotate = game.state === 'over';
     effects.removeShake();
     moveCamera(frame);
     effects.applyShake(frame);
     rivals.faceCamera(camera);
     hud.updatePopups(dt, camera);
     if (playing || game.state === 'countdown') {
-      hud.drawRadar(rider, combat.targets, hurdles.list, orbs.list, rivals.active);
+      hud.drawRadar(rider, orbs.list, rivals.active);
+      hud.updateMarkers(rivals.active, rider, camera);
+      if (playing) showHint();
       hud.vitals(rider.hp / mount.fighter.health, rider.rage / MAX_RAGE);
-      updateReadout();
     }
     water.update(time, rider.x, rider.z, camera, scene.fog.color, renderer);
     renderer.shadowMap.needsUpdate = shadowFrame++ % 2 === 1;

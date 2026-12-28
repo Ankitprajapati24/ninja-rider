@@ -244,8 +244,8 @@ export function createWorld(scene, phone) {
   }
 
   // Is there something solid at this point, up to a trunk's height? Used by thrown stars.
-  const blocked = (x, z) => obstacles.some((o) => o.solid && Math.hypot(o.x - x, o.z - z) < o.r)
-    || terrain.treesNear(x, z).some((o) => Math.hypot(o.x - x, o.z - z) < o.r);
+  const blocked = (x, z, room = 0) => obstacles.some((o) => o.solid && Math.hypot(o.x - x, o.z - z) < o.r + room)
+    || terrain.treesNear(x, z).some((o) => Math.hypot(o.x - x, o.z - z) < o.r + room);
 
   function push(rider, o, radius) {
     const dx = rider.x - o.x, dz = rider.z - o.z;

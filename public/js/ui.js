@@ -5,7 +5,8 @@ import { TIMES, timeById } from './times.js';
 
 const NAME_PATTERN = /^[\p{L}\p{N} ._'-]+$/u;
 const MENU_BOARD_SIZE = 5;
-const FIGHTER_KEY = 'ninjaRider.fighter', TIME_KEY = 'ninjaRider.time';
+const FIGHTER_KEY = 'ninjaRider.fighter', TIME_KEY = 'ninjaRider.time', TRAINED_KEY = 'ninjaRider.trained';
+const BARS = 5;
 
 function loadFighter() {
   try { return fighterById(localStorage.getItem(FIGHTER_KEY)).id; } catch { return FIGHTERS[0].id; }
@@ -47,7 +48,7 @@ function renderBoard(list, rows) {
 
 // Menu, results and feedback screens, and the link between them and the server.
 // onTime(id) changes the time of day; onFighter(id) puts the chosen fighter in the saddle.
-export function createUi({ api, game, audio, onFighter, onTime }) {
+export function createUi({ api, game, audio, onFighter, onSkip, onTime }) {
   const $ = (id) => document.getElementById(id);
   const nameInput = $('playerName'), startBtn = $('startBtn'), nameError = $('nameError');
   const feedbackForm = $('feedbackForm'), feedbackSend = $('feedbackSend'), feedbackStatus = $('feedbackStatus');
@@ -71,7 +72,17 @@ export function createUi({ api, game, audio, onFighter, onTime }) {
     renderBoard($('menuBoard'), rows.slice(0, MENU_BOARD_SIZE));
   }
 
+  // a new player gets the short training first; later it is only on request
+  let training = false;
+  const trained = () => { try { return localStorage.getItem(TRAINED_KEY) === 'yes'; } catch { return false; } };
+  $('trainingBtn').addEventListener('click', () => { wantTraining = true; $('nameForm').requestSubmit(); });
+  $('skipBtn').addEventListener('click', onSkip);
+  let wantTraining = false;
+
   function begin() {
+    training = wantTraining || !trained();
+    wantTraining = false;
+    try { localStorage.setItem(TRAINED_KEY, 'yes'); } catch { /* shown again next time */ }
     lastPlayId = null;
     // restarting an unfinished round keeps its id, so quick restarts do not use up the server's limit
     playIdPromise = roundOpen ? playIdPromise.then((id) => id ?? api.startRound()) : api.startRound();
@@ -108,22 +119,40 @@ export function createUi({ api, game, audio, onFighter, onTime }) {
     const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'fighter', value: fighter.id });
     const picture = Object.assign(document.createElement('img'), { alt: '', width: 96, height: 96 });
     const name = Object.assign(document.createElement('b'), { textContent: fighter.name });
-    const title = Object.assign(document.createElement('small'), { textContent: fighter.title });
-    label.append(input, picture, name, title);
+        label.append(input, picture, name);
     input.addEventListener('change', () => pickFighter(fighter.id));
     return { id: fighter.id, label, input, picture };
   });
   $('fighters').append(...cards.map((c) => c.label));
 
+  const top = (key) => Math.max(...FIGHTERS.map((f) => f[key]));
+  const stat = (name, value, max) => {
+    const row = document.createElement('div'), bar = document.createElement('i'), fill = document.createElement('i');
+    row.className = 'stat';
+    // the weakest fighter still shows a good part of the bar, so differences read as style, not as failure
+    fill.style.width = `${Math.round(30 + 70 * ((value / max - 0.65) / 0.35))}%`;
+    bar.append(fill);
+    row.append(Object.assign(document.createElement('small'), { textContent: name }), bar);
+    return row;
+  };
   function pickFighter(id) {
     const fighter = fighterById(id);
     for (const c of cards) c.input.checked = c.id === id;
-    const bar = (value, max) => '●'.repeat(Math.round((value / max) * 5)).padEnd(5, '○');
-    $('fighterInfo').textContent = `Speed ${bar(fighter.speed, 1.1)}  Power ${bar(fighter.power, 1.35)}  Health ${bar(fighter.health, 140)}`;
-    $('fighterMove').textContent = `Rage move: ${fighter.special.name}`;
+    $('fighterName').textContent = fighter.name;
+    $('fighterTitle').textContent = fighter.title;
+    $('fighterBio').textContent = fighter.bio;
+    $('fighterStats').replaceChildren(stat('Speed', fighter.speed, top('speed')), stat('Power', fighter.power, top('power')), stat('Health', fighter.health, top('health')));
+    $('fighterMove').textContent = fighter.special.name;
+    $('fighterMoveText').textContent = fighter.special.text;
     try { localStorage.setItem(FIGHTER_KEY, id); } catch { /* not remembered */ }
     onFighter(id);
   }
+  const step = (by) => {
+    const at = cards.findIndex((c) => c.input.checked);
+    pickFighter(cards[(at + by + cards.length) % cards.length].id);
+  };
+  $('prevFighter').addEventListener('click', () => step(-1));
+  $('nextFighter').addEventListener('click', () => step(1));
   pickFighter(loadFighter());
   for (const input of timeInputs) input.checked = input.value === time;
 
@@ -135,6 +164,7 @@ export function createUi({ api, game, audio, onFighter, onTime }) {
     nameError.textContent = problem ?? '';
     nameError.hidden = !problem;
     if (problem) {
+      wantTraining = false;
       nameInput.focus();
       return;
     }
@@ -142,7 +172,7 @@ export function createUi({ api, game, audio, onFighter, onTime }) {
     startBtn.textContent = 'Starting…';
     const result = await api.register(name);
     startBtn.disabled = false;
-    startBtn.textContent = 'Start';
+    startBtn.textContent = 'Fight';
     if (!result.ok) {
       nameError.textContent = result.error;
       nameError.hidden = false;
@@ -234,6 +264,7 @@ export function createUi({ api, game, audio, onFighter, onTime }) {
   return {
     toggleMute,
     get time() { return time; },
+    get training() { return training; },
     playAgain: begin,
     restart,
     setPortrait(id, url) { cards.find((c) => c.id === id).picture.src = url; },

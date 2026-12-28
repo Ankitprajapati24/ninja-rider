@@ -8,6 +8,9 @@ What was built is in [RECORD.md](RECORD.md).
 - The place is a natural Japanese or Chinese mountain area: hills, trees, water. No roads, houses, shops or street lights.
 - No lights on the horses and no flashy lights anywhere.
 - The player chooses the time of day. Night is never forced.
+- One clear goal: the fight. No timer. A new player must see where it starts, what to do, which keys to use and where it ends.
+- Enemies are seen from far away and come from the front and sides, not from behind.
+- Choosing a fighter shows the whole rider on the horse.
 - Everything solid must be solid: nobody rides through trees, rocks or walls.
 - Use real recorded music and sound, not computer-made tones.
 - Fights matter more than targets.

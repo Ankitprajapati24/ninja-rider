@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="description" content="Ninja Rider: pick a fighter, ride into a mountain valley and knock rival riders off their horses before the clock runs out.">
+<meta name="description" content="Ninja Rider: pick a fighter, ride into a mountain valley and defeat five waves of enemy riders and their warlord.">
 <meta property="og:title" content="Ninja Rider">
-<meta property="og:description" content="A 90-second 3D horseback fight in your browser.">
+<meta property="og:description" content="Five waves of riders and one warlord. A 3D horseback fight in your browser.">
 <meta property="og:image" content="/cover.jpg">
 <title>Ninja Rider</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -33,16 +33,52 @@
   body:not([data-state="playing"]):not([data-state="paused"]):not([data-state="countdown"]) .ingame { display: none !important; }
   .ingame { user-select: none; -webkit-user-select: none; }
   #hud { position: fixed; top: var(--edge-t); left: var(--edge-l); padding: 10px 14px; min-width: 150px; font-variant-numeric: tabular-nums; }
-  #hud b { display: block; font-size: 28px; line-height: 1.1; }
-  #hud .row { display: flex; gap: 18px; margin-top: 8px; }
-  #hud .row b { font-size: 18px; }
-  #time.low { color: var(--red-bright); animation: pulse 1s ease-in-out infinite; }
-  #comboBar { display: block; height: 3px; margin-top: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
-  #comboFill { display: block; height: 100%; width: 0; background: var(--gold); }
+  #hud { width: 190px; }
+  #hud .score { margin-top: 8px; }
+  #hud .score b { font-size: 16px; }
+  #objective { position: fixed; top: var(--edge-t); left: 50%; transform: translateX(-50%); padding: 8px 18px 10px; text-align: center; max-width: min(420px, calc(100vw - 32px)); }
+  #goalTitle { display: block; font-family: var(--display); font-weight: 400; font-size: 20px; letter-spacing: .06em; }
+  #goalText { font-size: 14px; }
+  #pips { display: flex; gap: 6px; justify-content: center; }
+  #pips i { width: 14px; height: 14px; margin-top: 6px; transform: rotate(45deg); background: var(--red-bright); border: 2px solid var(--red-bright); }
+  #pips i.down { background: transparent; opacity: .4; }
+  #objective.pop { animation: pop .35s ease-out; }
+  @keyframes pop { from { transform: translateX(-50%) scale(1.12); } }
+  #skipBtn { display: none; font-size: 13px; margin-top: 4px; }
+  #objective:has(#goalTitle.training) #skipBtn { display: inline; }
+  kbd { display: inline-block; min-width: 24px; padding: 2px 7px; border-radius: 6px; border: 1px solid rgba(244, 234, 216, .5); border-bottom-width: 3px;
+    background: rgba(13, 15, 20, .75); color: var(--paper); font: 700 13px/1.4 system-ui, sans-serif; text-align: center; }
+  #prompt { position: fixed; left: 50%; bottom: calc(var(--edge-b) + 74px); transform: translateX(-50%); display: flex; align-items: center; gap: 10px;
+    font-size: 20px; font-weight: 800; text-shadow: 0 2px 8px rgba(0, 0, 0, .9); pointer-events: none; white-space: nowrap; }
+  #prompt kbd { font-size: 18px; padding: 5px 12px; }
+  #prompt.danger { color: #ffb4ab; font-size: 26px; }
+  #prompt.danger kbd { background: var(--red); border-color: #ffb4ab; }
+  #prompt.rage kbd { background: #d9731a; border-color: var(--gold); }
+  #keys { position: fixed; left: 50%; bottom: var(--edge-b); transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px;
+    font-size: 13px; text-shadow: 0 1px 4px #000; width: max-content; max-width: calc(100vw - 32px); }
+  .keylist kbd { margin-right: 3px; }
+  .keylist kbd.down { background: var(--gold); color: #17120a; border-color: var(--gold); }
+  .lobby-keys { grid-area: board; align-self: end; }
+  .lobby-keys .keylist, #paused .keylist { display: grid; gap: 5px; font-size: 13px; text-align: left; }
+  #paused .keylist { grid-template-columns: 1fr 1fr; margin: 12px 0 16px; }
+  /* start to finish: four waves and the warlord */
+  #road { list-style: none; display: flex; justify-content: center; align-items: center; gap: 0; margin: 8px 0 0; padding: 0; font-size: 11px; font-weight: 700; }
+  #road li { display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; border: 2px solid rgba(244, 234, 216, .4); color: rgba(244, 234, 216, .75); }
+  #road li + li { margin-left: 16px; position: relative; }
+  #road li + li::before { content: ""; position: absolute; right: calc(100% + 2px); width: 16px; height: 2px; background: rgba(244, 234, 216, .4); }
+  #road .done { background: #4fd16b; border-color: #4fd16b; color: #0d1a10; }
+  #road .now { background: var(--gold); border-color: var(--gold); color: #17120a; }
+  #markers { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+  #markers div { position: absolute; left: 0; top: 0; display: grid; justify-items: center; gap: 2px; color: #ffd9d4; font-weight: 700; font-size: 13px; text-shadow: 0 1px 4px #000; }
+  #markers i { width: 0; height: 0; border: 9px solid transparent; border-top: 13px solid var(--red-bright); border-bottom: 0; filter: drop-shadow(0 1px 2px #000); }
+  #markers .far { flex-direction: column-reverse; }
+  #markers .far i { order: 2; }
+  #markers .edge i { border: 12px solid transparent; border-bottom: 20px solid var(--red-bright); border-top: 0; }
+  #markers .boss i { border-top-color: var(--gold); }
+  #markers .boss.edge i { border-bottom-color: var(--gold); }
   #side { position: fixed; top: var(--edge-t); right: var(--edge-r); display: grid; gap: 6px; justify-items: end; }
   #radar { width: 120px; height: 120px; }
   #side .buttons { display: flex; gap: 6px; }
-  #readout { font-size: 12px; opacity: .85; text-shadow: 0 1px 3px #000; font-variant-numeric: tabular-nums; }
   #popups { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
   .popup { position: absolute; left: 0; top: 0; font-weight: 800; font-size: 20px; white-space: nowrap;
     text-shadow: 0 2px 6px rgba(0, 0, 0, .8); will-change: transform, opacity; }
@@ -55,6 +91,8 @@
   #banner.show { animation: banner 1.1s cubic-bezier(.2, .8, .2, 1) forwards; }
   #banner.count { font-size: clamp(64px, 16vw, 140px); }
   #banner.combo { color: var(--gold); }
+  #banner.wave { color: var(--paper); }
+  .popup.heal { color: #8dffa6; }
   #banner.warn { color: var(--red-bright); }
   @keyframes banner {
     0% { opacity: 0; transform: translate(-50%, -50%) scale(1.6); }
@@ -91,8 +129,6 @@
   #hpFill.low { background: var(--red-bright); }
   #rageFill { width: 0; background: linear-gradient(90deg, #ff8a1f, var(--gold)); }
   .rage-full #rageFill { animation: pulse .6s ease-in-out infinite; }
-  #rageHint { visibility: hidden; margin-top: 4px; color: var(--gold); font-weight: 700; font-size: 12px; }
-  .rage-full #rageHint { visibility: visible; }
   #hurt { position: fixed; inset: 0; pointer-events: none; opacity: 0; box-shadow: inset 0 0 120px 30px rgba(255, 40, 25, .75); }
   #hurt.show { animation: hurt .45s ease-out; }
   @keyframes hurt { from { opacity: 1; } }
@@ -119,24 +155,54 @@
   #actions .rage { right: 0; bottom: 104px; opacity: .4; }
   .rage-full #actions .rage { opacity: 1; background: #d9731a; border-color: var(--gold); animation: pulse .6s ease-in-out infinite; }
 
-  .fighters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; border: 0; margin: 0 0 6px; padding: 0; }
+  /* the lobby: the rider stands in the middle of the screen, panels keep to the edges */
+  .overlay.lobby { display: grid; justify-items: stretch; align-items: stretch; padding: var(--edge-t) var(--edge-r) var(--edge-b) var(--edge-l); gap: 14px; pointer-events: none; overflow: auto;
+    grid-template: "head . info" auto "board . info" 1fr "play play play" auto / minmax(230px, 300px) 1fr minmax(230px, 300px);
+    background: linear-gradient(rgba(13, 15, 20, .3), transparent 24%); }
+  .lobby > * { pointer-events: auto; }
+  .lobby header { grid-area: head; pointer-events: none; text-shadow: 0 2px 12px rgba(0, 0, 0, .7); }
+  .lobby h1 { margin: 0; white-space: nowrap; font-family: var(--display); font-weight: 400; font-size: 36px; letter-spacing: .06em; text-transform: uppercase; line-height: 1.05; }
+  .lobby h1 span { color: var(--red-bright); }
+  .lobby .goal { margin: 8px 0 0; font-size: 16px; }
+  .lobby .goal b { color: var(--gold); }
+  .lobby .panel { padding: 14px 16px; }
+  .lobby h3 { margin: 0 0 8px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; opacity: .75; }
+  .lobby-board { grid-area: board; align-self: start; }
+  .lobby-info { grid-area: info; align-self: center; }
+  .lobby-info h2 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 30px; }
+  .lobby-info p { margin: 0; }
+  .lobby-info .role { color: var(--gold); font-weight: 600; }
+  .lobby-info .bio { margin: 10px 0 12px; opacity: .88; }
+  .stat { display: grid; grid-template-columns: 56px 1fr; gap: 10px; align-items: center; margin-top: 7px; }
+  .stat > i { height: 8px; border-radius: 4px; background: rgba(0, 0, 0, .45); overflow: hidden; }
+  .stat i i { display: block; height: 100%; background: var(--gold); border-radius: 4px; transition: width .25s; }
+  .move { display: grid; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 14px !important; }
+  .move b { color: #ffb066; font-size: 16px; }
+  .turn { position: absolute; top: 44%; width: 54px; height: 72px; font-size: 40px; line-height: 1; padding: 0 0 6px; }
+  .turn.prev { left: calc(50% - 260px); }
+  .turn.next { right: calc(50% - 260px); }
+  .lobby-play { grid-area: play; display: grid; grid-template-columns: auto auto minmax(280px, 1fr); gap: 10px 26px; align-items: end; }
+  .lobby-play .menu-links { grid-column: 1 / -1; margin: 0; }
+  .lobby-play .menu-links .note, .lobby-play .menu-links .welcome { margin: 0; }
+  .lobby-play .menu-links .note { margin-left: auto; max-width: none; }
+  .fighters { display: flex; gap: 8px; border: 0; margin: 0; padding: 0; }
   .fighters legend { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; opacity: .8; margin-bottom: 6px; padding: 0; }
-  .fighter { position: relative; display: grid; justify-items: center; text-align: center; margin: 0; padding: 6px 4px 8px; border-radius: 10px;
-    border: 2px solid var(--line); background: rgba(0, 0, 0, .3); cursor: pointer; opacity: 1; text-transform: none; letter-spacing: 0; }
+  .fighter { position: relative; display: grid; justify-items: center; width: 84px; margin: 0; padding: 4px 4px 6px; border-radius: 10px; text-align: center;
+    border: 2px solid var(--line); background: rgba(0, 0, 0, .35); cursor: pointer; opacity: 1; text-transform: none; letter-spacing: 0; }
   .fighter input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
-  .fighter img { width: 100%; max-width: 96px; height: auto; aspect-ratio: 1; }
-  .fighter b { font-size: 13px; line-height: 1.2; }
-  .fighter small { text-transform: none; letter-spacing: 0; line-height: 1.2; }
-  .fighter:has(input:checked) { border-color: var(--gold); background: rgba(255, 215, 90, .14); }
+  .fighter img { width: 58px; height: 58px; }
+  .fighter b { font-size: 12px; line-height: 1.2; }
+  .fighter:has(input:checked) { border-color: var(--gold); background: rgba(255, 215, 90, .16); }
   .fighter:has(input:focus-visible) { outline: 2px solid var(--gold); outline-offset: 2px; }
-  .times { display: flex; gap: 6px; border: 0; margin: 0 0 14px; padding: 0; width: 100%; }
+  .name-row button { flex: 0 0 auto; white-space: nowrap; }
+  #over.won h2 { color: var(--gold); }
+  .times { display: flex; gap: 6px; border: 0; margin: 0; padding: 0; width: 100%; }
   .times legend { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; opacity: .8; margin-bottom: 6px; padding: 0; }
   .times label { position: relative; flex: 1; margin: 0; opacity: 1; text-transform: none; letter-spacing: 0; }
   .times input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
   .times span { display: grid; place-items: center; height: 38px; border-radius: 8px; border: 2px solid var(--line); background: rgba(0, 0, 0, .3); font-size: 13px; font-weight: 600; }
   .times input:checked + span { border-color: var(--gold); background: rgba(255, 215, 90, .14); }
   .times input:focus-visible + span { outline: 2px solid var(--gold); outline-offset: 2px; }
-  .fighter-info { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 14px; margin: 0 0 14px; font-size: 12px; opacity: .85; white-space: pre-wrap; }
 
   /* menu, pause and results screens */
   .overlay { position: fixed; inset: 0; display: grid; place-items: center; overflow: auto;
@@ -187,7 +253,7 @@
   .big { display: block; font-family: var(--display); font-size: 56px; font-weight: 400; line-height: 1.05; font-variant-numeric: tabular-nums; }
   .record { color: var(--gold); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; font-size: 12px; }
   .standing { margin: 8px 0 0; min-height: 1.45em; opacity: .9; }
-  .stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin: 18px 0; text-align: center; }
+  .stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 18px 0; text-align: center; }
   .stats b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
   .stats small { font-size: 10px; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -223,18 +289,68 @@
     .big { font-size: 44px; }
     .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     #radar { width: 92px; height: 92px; }
-    #hud b { font-size: 22px; }
   }
-  /* phones held sideways: keep Start on the first screen */
-  @media (max-height: 480px) {
+  @media (max-width: 980px) {
+    .overlay.lobby { grid-template: "head head" auto "info info" 1fr "play play" auto / 1fr 1fr; }
+    .lobby-board, .lobby-keys { display: none; }
+    .lobby-info { align-self: end; justify-self: end; max-width: 270px; }
+    .lobby-play { grid-template-columns: auto 1fr; }
+    .lobby-play .play { grid-column: 1 / -1; }
+    .turn { top: 30%; }
+    .turn.prev { left: var(--edge-l); }
+    .turn.next { right: var(--edge-r); }
+  }
+  /* phones held upright */
+  @media (max-width: 640px) {
+    .overlay.lobby { grid-template: "head" auto "gap" minmax(190px, 1fr) "info" auto "play" auto / 1fr; gap: 8px; }
+    .lobby h1 { font-size: 28px; }
+    .lobby .goal { font-size: 14px; }
+    .lobby .panel { padding: 10px 12px; }
+    .lobby-info { justify-self: stretch; max-width: none; display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+    .lobby-info h2 { font-size: 22px; }
+    .lobby-info .bio { display: none; }
+    .lobby-info #fighterStats { grid-area: 1 / 2 / 3 / 3; }
+    .move { grid-column: 1 / -1; margin-top: 8px !important; padding-top: 6px; }
+    .lobby-play { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .fighters { gap: 6px; }
+    .fighter { width: auto; flex: 1; }
+    .fighter img { width: 44px; height: 44px; }
+    .lobby legend, .lobby .play label { display: none; }
+    .lobby-play .menu-links .note { margin-left: 0; }
+    .name-row button.primary { min-width: 88px; }
+    .name-row button { padding: 0 10px; }
+    .turn { top: 27%; }
+    #hud { width: 132px; padding: 8px 10px; }
+    .vital { grid-template-columns: 1fr; gap: 2px; }
+    #objective { top: calc(var(--edge-t) + 138px); width: max-content; }
+    #prompt { bottom: calc(var(--edge-b) + 232px); }
+  }
+  /* phones held sideways: rider in the middle, everything on one screen */
+  @media (max-height: 640px) { .lobby-board { display: none; } }
+  @media (max-height: 480px) and (min-width: 641px) {
+    .overlay.lobby { grid-template: "head info" auto ". info" 1fr "play play" auto / 1fr 250px; gap: 6px; }
+    .lobby h1 { font-size: 24px; }
+    .lobby .goal { font-size: 13px; max-width: 260px; margin-top: 2px; }
+    .lobby .panel { padding: 8px 12px; }
+    .lobby-info { align-self: start; }
+    .lobby-info h2 { font-size: 20px; }
+    .lobby-info .bio, .lobby legend, .lobby .play label, .lobby .menu-links { display: none; }
+    .stat { margin-top: 3px; }
+    .move { margin-top: 6px !important; padding-top: 5px; }
+    .lobby-play { grid-template-columns: auto 1fr; gap: 6px 14px; align-items: stretch; }
+    .lobby-play .play { grid-column: 1 / -1; }
+    .fighter { grid-template-columns: auto auto; align-items: center; gap: 4px; width: auto; padding: 1px 8px 1px 2px; }
+    .fighter img { width: 32px; height: 32px; }
+    .fighter b { max-width: 62px; }
+    .times span { height: 36px; padding: 0 6px; }
+    .lobby-play input[name=playerName], .lobby-play .name-row button { height: 38px; }
+    .turn { height: 50px; top: 34%; }
+    .turn.next { right: calc(var(--edge-r) + 262px); }
     .card { padding: 12px 18px; }
     .card h1 { font-size: 24px; }
-    .lede, .welcome, #menu .note { display: none; }
-    .fighters { margin-top: 8px; }
-    .fighter { padding: 2px 4px 4px; }
-    .fighter img { max-width: 60px; }
-    .fighter-info, .times { margin-bottom: 8px; }
-    .times span { height: 30px; }
+    #prompt { bottom: calc(var(--edge-b) + 20px); }
+    #goalTitle { font-size: 16px; }
+    .lobby-keys { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
     #banner.show { animation-duration: .01ms; opacity: 1; }
@@ -252,23 +368,36 @@
 </head>
 <body data-state="menu">
 <div id="hud" class="panel ingame">
-  <small>Score</small><b id="score">0</b>
-  <div class="row">
-    <div><small>Time</small><b id="time">1:30</b></div>
-    <div><small>Combo</small><b id="combo">×1</b><i id="comboBar"><i id="comboFill"></i></i></div>
-  </div>
   <div class="vital"><small>Health</small><i><i id="hpFill"></i></i></div>
   <div class="vital"><small>Rage</small><i><i id="rageFill"></i></i></div>
-  <div id="rageHint" class="no-touch">Press E!</div>
+  <div class="score"><small>Score</small> <b id="score">0</b></div>
+</div>
+<div id="objective" class="panel ingame" role="status">
+  <b id="goalTitle"></b>
+  <span id="goalText"></span>
+  <div id="pips"></div>
+  <ol id="road" aria-hidden="true"></ol>
+  <button id="skipBtn" class="link" type="button">Skip training</button>
 </div>
 <div id="side" class="ingame">
-  <canvas id="radar" width="120" height="120" aria-label="Radar: orange rivals, red targets, gold bonus targets, blue spirit orbs, white hurdles"></canvas>
+  <canvas id="radar" width="120" height="120" aria-label="Radar: red enemies, green healing orbs"></canvas>
   <div class="buttons">
     <button id="muteBtn" aria-label="Sound" aria-pressed="false" title="Sound (M)">♪</button>
-    <button id="quickRestartBtn" aria-label="Restart round" title="Restart round (T)">⟳</button>
+    <button id="quickRestartBtn" aria-label="Restart battle" title="Restart battle (T)">⟳</button>
     <button id="pauseBtn" aria-label="Pause" title="Pause (P)">❚❚</button>
   </div>
-  <div id="readout"><span id="speed">0 km/h</span> · <span id="gait">standing</span></div>
+</div>
+<div id="markers" class="ingame" aria-hidden="true"></div>
+<div id="prompt" class="ingame" hidden><kbd id="promptKey"></kbd><span id="promptText"></span></div>
+<div id="keys" class="ingame no-touch keylist">
+  <span><kbd data-key="KeyW">W</kbd><kbd data-key="ArrowUp">↑</kbd> Ride</span>
+  <span><kbd data-key="KeyA">A</kbd><kbd data-key="KeyD">D</kbd><kbd data-key="ArrowLeft">←</kbd><kbd data-key="ArrowRight">→</kbd> Turn</span>
+  <span><kbd data-key="KeyS">S</kbd><kbd data-key="ArrowDown">↓</kbd> Slow</span>
+  <span><kbd data-key="ShiftLeft">Shift</kbd> Gallop</span>
+  <span><kbd data-key="Space">Space</kbd> Jump, dodge</span>
+  <span><kbd data-key="KeyF">F</kbd> Sword</span>
+  <span><kbd data-key="KeyG">G</kbd> Throw star</span>
+  <span><kbd data-key="KeyE">E</kbd> Rage move</span>
 </div>
 <div id="popups" class="ingame"></div>
 <div id="banner" aria-live="polite"></div>
@@ -284,62 +413,78 @@
   <button class="rage" data-key="KeyE">Rage</button>
 </div>
 
-<div id="menu" class="overlay">
-  <div class="card panel split">
-    <div>
-      <h1>Ninja <span>Rider</span></h1>
-      <p class="lede">90 seconds on horseback. Fight the rival riders, dodge their blades and unleash your rage move.</p>
-      <p id="welcome" class="welcome" hidden></p>
-      <form id="nameForm" novalidate>
-        <fieldset id="fighters" class="fighters"><legend>Choose your fighter</legend></fieldset>
-        <p class="fighter-info"><span id="fighterInfo"></span><span id="fighterMove"></span></p>
-        <fieldset class="times"><legend>Time of day</legend></fieldset>
-        <label for="playerName">Your rider name</label>
-        <div class="name-row">
-          <input id="playerName" name="playerName" autocomplete="nickname" maxlength="20" placeholder="e.g. Kaito" spellcheck="false" required>
-          <button id="startBtn" class="primary" type="submit">Start</button>
-        </div>
-        <p id="nameError" class="error" role="alert" hidden></p>
-        <p class="note">Your name, scores and approximate city are saved to run the leaderboard and improve the game.</p>
-      </form>
-      <details class="howto">
-        <summary>How to play</summary>
-        <dl class="keys">
-          <dt class="no-touch">W / Shift</dt><dd class="no-touch">trot / gallop (S to walk), A D to steer</dd>
-          <dt class="touch">Stick</dt><dd class="touch">drag anywhere on the left: further is faster</dd>
-          <dt><span class="no-touch">F · </span>Slash</dt><dd>hits everything close: rivals and targets</dd>
-          <dt><span class="no-touch">G · </span>Star</dt><dd>shuriken, aims itself at what is ahead</dd>
-          <dt><span class="no-touch">Space · </span>Jump</dt><dd>dodge when a rival shows a red !, clear hurdles, reach high orbs</dd>
-          <dt><span class="no-touch">E · </span>Rage</dt><dd>your fighter's special move, once the rage bar is full</dd>
-          <dt>Rivals</dt><dd>50 a hit, 500 for a knockout. If your health runs out you lose your combo and a moment</dd>
-          <dt>Gold</dt><dd>gold targets pay triple and add 5 seconds</dd>
-          <dt>Orbs</dt><dd>75, high ones 125. They also heal you</dd>
-          <dt>Combo</dt><dd>hit again within 5 s to raise the multiplier, up to ×5</dd>
-          <dt class="no-touch">P · T · M · R</dt><dd class="no-touch">pause · restart · sound · rear up</dd>
-        </dl>
-      </details>
-      <div class="menu-links">
-        <span class="best">Your best <b id="menuBest">0</b></span>
-        <button class="link music-toggle" type="button" aria-pressed="true">♫ Music on</button>
-        <button id="menuFeedbackBtn" class="link" type="button" hidden>Give feedback</button>
-        <a id="backLink" class="link" href="/" hidden>← Back to portfolio</a>
-      </div>
+<div id="menu" class="overlay lobby">
+  <header>
+    <h1>Ninja <span>Rider</span></h1>
+    <p class="goal">Defeat <b>5 waves</b> of enemy riders and their warlord. Don't let your health run out.</p>
+  </header>
+  <section class="panel lobby-board" id="menuBoardWrap" hidden>
+    <h3>Top riders</h3>
+    <p id="menuBoardEmpty" class="empty" hidden>No scores yet. Be the first on the board.</p>
+    <ol id="menuBoard" class="board"></ol>
+  </section>
+  <section class="panel lobby-keys no-touch">
+    <h3>Controls</h3>
+    <div class="keylist">
+  <span><kbd>W</kbd><kbd>↑</kbd> Ride</span>
+  <span><kbd>A</kbd><kbd>D</kbd><kbd>←</kbd><kbd>→</kbd> Turn</span>
+  <span><kbd>S</kbd><kbd>↓</kbd> Slow</span>
+  <span><kbd>Shift</kbd> Gallop</span>
+  <span><kbd>Space</kbd> Jump, dodge</span>
+  <span><kbd>F</kbd> Sword</span>
+  <span><kbd>G</kbd> Throw star</span>
+  <span><kbd>E</kbd> Rage move</span>
     </div>
-    <aside id="menuBoardWrap" hidden>
-      <h3>Top riders</h3>
-      <p id="menuBoardEmpty" class="empty" hidden>No scores yet. Be the first on the board.</p>
-      <ol id="menuBoard" class="board"></ol>
-    </aside>
-  </div>
+  </section>
+  <section class="panel lobby-info" aria-live="polite">
+    <h2 id="fighterName"></h2>
+    <p id="fighterTitle" class="role"></p>
+    <p id="fighterBio" class="bio"></p>
+    <div id="fighterStats"></div>
+    <p class="move"><small>Rage move</small><b id="fighterMove"></b><span id="fighterMoveText"></span></p>
+  </section>
+  <button id="prevFighter" class="turn prev" type="button" aria-label="Previous fighter">‹</button>
+  <button id="nextFighter" class="turn next" type="button" aria-label="Next fighter">›</button>
+  <form id="nameForm" class="panel lobby-play" novalidate>
+    <fieldset id="fighters" class="fighters"><legend>Choose your fighter</legend></fieldset>
+    <fieldset class="times"><legend>Time of day</legend></fieldset>
+    <div class="play">
+      <label for="playerName">Your rider name</label>
+      <div class="name-row">
+        <input id="playerName" name="playerName" autocomplete="nickname" maxlength="20" placeholder="e.g. Kaito" spellcheck="false" required>
+        <button id="startBtn" class="primary" type="submit">Fight</button>
+        <button id="trainingBtn" type="button">Training</button>
+      </div>
+      <p id="nameError" class="error" role="alert" hidden></p>
+    </div>
+    <div class="menu-links">
+      <span id="welcome" class="welcome" hidden></span>
+      <span class="best">Your best <b id="menuBest">0</b></span>
+      <button class="link music-toggle" type="button" aria-pressed="true">♫ Music on</button>
+      <button id="menuFeedbackBtn" class="link" type="button" hidden>Give feedback</button>
+      <a id="backLink" class="link" href="/" hidden>← Back to portfolio</a>
+      <span class="note">Your name, scores and approximate city are saved for the leaderboard.</span>
+    </div>
+  </form>
 </div>
 
 <div id="paused" class="overlay" hidden>
   <div class="card panel narrow">
     <h2>Paused</h2>
-    <p>The clock is stopped.</p>
+    <p>Goal: defeat 5 waves, then the warlord.</p>
+    <div class="keylist no-touch">
+  <span><kbd>W</kbd><kbd>↑</kbd> Ride</span>
+  <span><kbd>A</kbd><kbd>D</kbd><kbd>←</kbd><kbd>→</kbd> Turn</span>
+  <span><kbd>S</kbd><kbd>↓</kbd> Slow</span>
+  <span><kbd>Shift</kbd> Gallop</span>
+  <span><kbd>Space</kbd> Jump, dodge</span>
+  <span><kbd>F</kbd> Sword</span>
+  <span><kbd>G</kbd> Throw star</span>
+  <span><kbd>E</kbd> Rage move</span>
+    </div>
     <div class="stack">
       <button id="resumeBtn" class="primary">Resume</button>
-      <button id="restartBtn">Restart round</button>
+      <button id="restartBtn">Restart battle</button>
       <fieldset class="times"><legend>Time of day</legend></fieldset>
       <button class="link music-toggle" type="button" aria-pressed="true">♫ Music on</button>
     </div>
@@ -349,21 +494,21 @@
 <div id="over" class="overlay" hidden>
   <div class="card panel split">
     <div>
-      <h2>Time!</h2>
+      <h2 id="overTitle">Victory!</h2>
+      <p id="overText" class="lede"></p>
       <b id="finalScore" class="big">0</b>
       <div id="newBest" class="record" hidden>New personal best</div>
       <p id="standing" class="standing" role="status"></p>
       <div class="stats">
+        <div><b id="statWaves">0</b><small>waves</small></div>
         <div><b id="statKos">0</b><small>K.O.s</small></div>
-        <div><b id="statTargets">0</b><small>targets</small></div>
-        <div><b id="statGold">0</b><small>gold</small></div>
-        <div><b id="statHurdles">0</b><small>hurdles</small></div>
-        <div><b id="statOrbs">0</b><small>orbs</small></div>
+        <div><b id="statDodges">0</b><small>dodges</small></div>
         <div><b id="statCombo">×1</b><small>top combo</small></div>
+        <div><b id="statTime">0:00</b><small>time</small></div>
       </div>
       <div class="actions">
-        <button id="againBtn" class="primary">Play again</button>
-        <button id="menuBtn">Change rider</button>
+        <button id="againBtn" class="primary">Fight again</button>
+        <button id="menuBtn">Change fighter</button>
       </div>
       <div class="best">Your best <b id="finalBest">0</b></div>
     </div>

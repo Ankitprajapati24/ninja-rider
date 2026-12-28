@@ -2,6 +2,22 @@
 
 What was built, how, and where it lives. Newest first. Decisions and rules are in [MEMORY.md](MEMORY.md).
 
+## 29 December 2026, one clear fight
+
+| Item | How it works here | File |
+|---|---|---|
+| One goal | Beat 4 waves of riders, then the warlord. No timer. Health at zero means defeat. The old targets, gold and hurdles are gone. | `battle.js`, `game.js` |
+| Start to finish | The top of the screen shows the wave, enemies left, and a line from wave 1 to the warlord. | `hud.js`, `index.html` |
+| Training | A new player learns to ride, jump, throw, slash and dodge, one step at a time. It can be skipped, or replayed from the menu. | `battle.js` (`LESSONS`) |
+| Keys on screen | All keys are listed in the menu, in battle and while paused, and light up when pressed. A hint shows the button that matters now. | `index.html`, `main.js` (`showHint`) |
+| Enemies from the front | Each rival appears about 50 m ahead or to the side, in clear sight, rears up, then charges. One left behind overtakes on the flank and comes in from the front again. Markers show distance, and arrows show enemies out of view. | `rivals.js`, `hud.js` |
+| Character screen | The chosen fighter sits on the horse in the real world. Drag to turn. Stats, story and rage move are beside it. | `main.js` (`showLobby`), `ui.js` |
+| Healing | Green orbs give 25 health. Clearing a wave gives back 40%. | `orbs.js`, `main.js` |
+
+Skills added for this: game-ui-ux, level-design, game-ai (same source as before).
+
+The server now accepts battles of any length over 5 seconds, because there is no fixed round time (`api/play/finish.ts`).
+
 ## 29 December 2026, a solid, natural mountain world
 
 | Item | How it works here | File |

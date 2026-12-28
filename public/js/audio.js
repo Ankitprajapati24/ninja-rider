@@ -212,6 +212,12 @@ export function createAudio() {
       play('swing', { volume: 0.8, pitch: 0.7, delay: 0.08 });
       dip(0.25, 0.9);
     },
+    // two low notes, like a war horn far away
+    horn() {
+      tone(98, 1.1, { type: 'sawtooth', volume: 0.16, to: 104 });
+      tone(147, 1.3, { type: 'sawtooth', volume: 0.13, to: 147, delay: 0.35 });
+      dip(0.45, 0.8);
+    },
     countdown(final) { tone(final ? 988 : 659, final ? 0.5 : 0.15, { type: 'square', volume: 0.12 }); },
     tick() { tone(1000, 0.05, { type: 'square', volume: 0.12 }); },
     over() {

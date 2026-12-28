@@ -3,8 +3,8 @@ import { handle, HttpError, int, json, readJson, uuid } from '../_lib/http.js';
 import { requirePlayer } from '../_lib/auth.js';
 import { bestScores, publicRows } from '../_lib/scores.js';
 
-// A round lasts 90 s of game time (gold targets add more), so real time can never be shorter.
-const MIN_ROUND = 85, CLOCK_SLACK = 5, MAX_POINTS_PER_SECOND = 2000;
+// A battle ends when the player wins or falls. Nobody can score in the first seconds: the first rival is still far away.
+const MIN_ROUND = 5, CLOCK_SLACK = 5, MAX_POINTS_PER_SECOND = 2000;
 
 // POST /api/play/finish { playerId, playId, score, duration, knockouts, targets, gold, hurdles, orbs, bestCombo }
 export const POST = handle(async (request) => {

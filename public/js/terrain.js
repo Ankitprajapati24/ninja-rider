@@ -118,14 +118,14 @@ function bambooGeometry() {
       geo.computeVertexNormals();
       return geo;
     };
-    paint(arch(new THREE.CylinderGeometry(0.035, 0.06, h, 5, 6, true).translate(x, h / 2, z)), 0xa6c462, k);
+    paint(arch(new THREE.CylinderGeometry(0.035, 0.06, h, 5, 6, true).translate(x, h / 2, z)), 0x86a24e, k);
     for (let j = 0; j < 7; j++) {
       const y = h * (0.52 + 0.48 * (j / 6)), b = rand() * 6.3, leaf = new THREE.ConeGeometry(0.26, 1.7, 3, 1, true);
       leaf.scale(1, 1, 0.16).rotateZ(1.9).translate(0.7, 0, 0).rotateY(b).translate(x, y, z);
       arch(leaf);
       const up = leaf.attributes.normal; // leaves take light from the sky on both sides
       for (let v = 0; v < up.count; v++) up.setXYZ(v, 0, 1, 0);
-      paint(leaf, 0x7fae48, k * (0.8 + rand() * 0.4));
+      paint(leaf, 0x5c8636, k * (0.8 + rand() * 0.4));
     }
   }
   return mergeGeometries(parts);

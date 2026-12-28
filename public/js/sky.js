@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { clamp, lerp, smoothstep } from './ease.js';
 
 const WIDTH = 768, HEIGHT = 192, STRIPS = 12;
-const SUN_FROM = 3.2, SUN_TO = -9;               // degrees above the horizon at the start and the end of a round
+const SUN_FROM = 3.2, SUN_TO = -7;               // degrees above the horizon at the start and the end of a round
 const SUN_HEADING = new THREE.Vector2(-0.4, 0.92).normalize();
-const NIGHT_FOG = new THREE.Color(0x111d36), DUSK_FOG = new THREE.Color(0x6a4648);
+const NIGHT_FOG = new THREE.Color(0x16243f), DUSK_FOG = new THREE.Color(0x86685c);
 
 const FULL_SCREEN = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 // the panorama gives half its rows to the 15 degrees above the horizon, where the colours are
@@ -126,7 +126,7 @@ export function createSky(scene, renderer) {
       const height = THREE.MathUtils.degToRad(lerp(SUN_TO, SUN_FROM, evening));
       sun.set(SUN_HEADING.x * Math.cos(height), Math.sin(height), SUN_HEADING.y * Math.cos(height));
       painter.uniforms.uTime.value = time;
-      domeMat.uniforms.uNight.value = lerp(0.13, 0.05, evening);
+      domeMat.uniforms.uNight.value = lerp(0.17, 0.05, evening);
       fog.lerpColors(NIGHT_FOG, DUSK_FOG, smoothstep(0.35, 1, clamp(evening, 0, 1)) * 0.75);
       domeMat.uniforms.uFog.value.copy(fog);
       dome.position.copy(camera.position);

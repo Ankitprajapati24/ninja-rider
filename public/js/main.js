@@ -32,7 +32,10 @@ const HIT_POINTS = 50, KO_POINTS = 500, DODGE_POINTS = 100;
 const MAX_RAGE = 100, RAGE = { slash: 22, star: 12, target: 7, orb: 10, hurt: 9, dodge: 12 };
 const STICK_DEAD = 0.2;
 const ORB_HEAL = 10, DOWN_TIME = 2.2, GUARD_TIME = 1.8, SPECIAL_TICK = 0.12;
-const BASE_FOV = 50, GALLOP_FOV = 58, MOON_CAP = 40, WADE = 0.5, EVENING = 80, MAX_PIXELS = 1.1e6, WARM_UP = 3;
+const BASE_FOV = 54, GALLOP_FOV = 64,
+  // the camera: behind and just above the right shoulder, further back at a gallop and in a fight
+  NEAR_DIST = 4.6, FAR_DIST = 6.3, FIGHT_DIST = 1.1, SHOULDER = 0.75, LOOK_HEIGHT = 2.1, LOOK_AHEAD = 1.5, TILT = 1.46, FIGHT_RANGE = 11,
+  MOON_CAP = 40, WADE = 0.5, EVENING = 80, MAX_PIXELS = 1.1e6, WARM_UP = 3;
 const UP = new THREE.Vector3(0, 1, 0);
 const ONE_SHOT = { Space: 'jump', KeyR: 'rear', KeyF: 'slash', KeyG: 'throw', KeyE: 'special' };
 const SCROLL_KEYS = ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
@@ -57,7 +60,7 @@ function start() {
   controls.target.set(0, 1.6, 0);
   controls.enablePan = false;
   controls.enableDamping = true;
-  controls.minDistance = 3;
+  controls.minDistance = 1.5;
   controls.maxDistance = 28;
   controls.maxPolarAngle = Math.PI / 2 - 0.04;
   controls.autoRotateSpeed = 0.7;
@@ -97,7 +100,6 @@ function start() {
     },
   });
   const { horse } = mount;
-  weather.addBeams(horse);
   const game = createGame(audio, {
     onStart: resetRound,
     onEnd: (result) => {
@@ -113,7 +115,6 @@ function start() {
   const quality = createQuality([
     () => water.setReflections(false),
     () => post.setBlur(false),
-    () => weather.setBeams(false),
     () => world.terrain.thinGrass(),
     () => { maxRatio = renderer.getPixelRatio() * 0.75; resize(); },
     () => post.setBloom(false),
@@ -282,9 +283,11 @@ function start() {
     combat.reset(rider);
     orbs.reset(rider);
     lift = 0;
+    Object.assign(view, { lead: 0, side: SHOULDER, fight: 0, bias: 0, clear: 1 });
     world.terrain.refill(0, 0);
-    camera.position.set(2.4, 3.1, -7.6);
-    controls.target.set(0, 1.6, 0);
+    forward.set(0, 0, 1);
+    camera.position.set(-SHOULDER, LOOK_HEIGHT + 1, -NEAR_DIST);
+    controls.target.set(-SHOULDER, LOOK_HEIGHT, 0);
     chaseHold = 0;
   }
   orbs.reset(rider);
@@ -410,22 +413,44 @@ function start() {
     lift = damp(lift, rider.ground, 9, dt);
   }
 
+  const orbit = new THREE.Spherical(), view = { lead: 0, side: 0, fight: 0, bias: 0, clear: 1 };
   function moveCamera(dt) {
-    follow.set(rider.x, lift + 1.6 + rider.y * 0.5, rider.z);
+    const pace = smoothstep(TROT, GALLOP, rider.speed), riding = game.state === 'playing' || game.state === 'countdown';
+    // the closest rival pulls the view a little toward it, so a fight stays in frame
+    let foe = null, near = FIGHT_RANGE;
+    for (const f of rivals.active) {
+      const d = Math.hypot(f.x - rider.x, f.z - rider.z);
+      if (d < near) { near = d; foe = f; }
+    }
+    const toward = foe ? Math.atan2(foe.x - rider.x, foe.z - rider.z) - rider.yaw : 0;
+    view.bias = damp(view.bias, foe ? clamp(Math.atan2(Math.sin(toward), Math.cos(toward)), -1.2, 1.2) * 0.4 : 0, 2.5, dt);
+    view.fight = damp(view.fight, foe ? 1 : 0, 2.5, dt);
+    view.lead = damp(view.lead, riding ? LOOK_AHEAD * pace : 0, 3, dt);
+    view.side = damp(view.side, riding ? SHOULDER : 0, 4, dt);
+
+    // -x is the rider's right
+    follow.set(rider.x + forward.x * view.lead - forward.z * view.side, lift + LOOK_HEIGHT + rider.y * 0.6, rider.z + forward.z * view.lead + forward.x * view.side);
     camera.position.add(offset.copy(follow).sub(controls.target));
     controls.target.copy(follow);
     chaseHold = Math.max(0, chaseHold - dt);
-    if (!dragging && chaseHold === 0 && rider.speed > 0.8) {
-      // ease the camera round to sit behind the rider
-      offset.copy(camera.position).sub(follow);
-      const diff = rider.yaw + Math.PI - Math.atan2(offset.x, offset.z);
-      const wrapped = Math.atan2(Math.sin(diff), Math.cos(diff));
-      offset.applyAxisAngle(UP, wrapped * (1 - Math.exp(-1.4 * dt)) * smoothstep(0.8, 4, rider.speed));
-      camera.position.copy(follow).add(offset);
+    if (riding && !dragging && chaseHold === 0) {
+      orbit.setFromVector3(offset.copy(camera.position).sub(follow));
+      orbit.radius /= view.clear; // undo last frame's squeeze past a tree
+      const diff = rider.yaw + view.bias + Math.PI - orbit.theta;
+      orbit.theta += Math.atan2(Math.sin(diff), Math.cos(diff)) * (1 - Math.exp(-(1.6 + 1.8 * smoothstep(0.8, 6, rider.speed)) * dt));
+      orbit.phi = damp(orbit.phi, TILT - 0.06 * view.fight, 3, dt);
+      const tall = camera.aspect < 1 ? 1.3 : 1;
+      orbit.radius = damp(orbit.radius, (NEAR_DIST + (FAR_DIST - NEAR_DIST) * pace + FIGHT_DIST * view.fight) * tall, 3, dt);
+      camera.position.setFromSpherical(orbit).add(follow);
+      const clear = Math.max(0.35, world.clearView(follow, camera.position));
+      view.clear = clear < view.clear ? clear : damp(view.clear, clear, 3, dt); // in at once, out slowly
+      camera.position.sub(follow).multiplyScalar(view.clear).add(follow);
+    } else {
+      view.clear = 1;
     }
     controls.update();
     // never let a hillside or the lake swallow the camera
-    camera.position.y = Math.max(camera.position.y, rideHeight(camera.position.x, camera.position.z) + 1.3);
+    camera.position.y = Math.max(camera.position.y, rideHeight(camera.position.x, camera.position.z) + 1.1);
     // a slightly wider view at a gallop sells the speed
     const fov = damp(camera.fov, BASE_FOV + (GALLOP_FOV - BASE_FOV) * smoothstep(TROT, GALLOP, rider.speed), 3, dt);
     if (Math.abs(fov - camera.fov) > 0.01) {

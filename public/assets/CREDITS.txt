@@ -1,5 +1,19 @@
-All files here are from Poly Haven (https://polyhaven.com), licence CC0.
+Everything here is licence CC0.
+
+Pictures, from Poly Haven (https://polyhaven.com)
 night-sky.hdr  Qwantani Moonrise (Pure Sky)
 grass.webp     Rocky Terrain 02
 rock.webp      Aerial Rocks 02
 snow.webp      Snow 02
+
+Music and sound, from OpenGameArt (https://opengameart.org), cut and levelled for the game
+audio/battle     Determined Pursuit (epic orchestra loop)
+audio/calm       Fantasy: Lament for a Warrior's Soul
+audio/drums      Cinematic percussion loop
+audio/rain       amb_rain_loop_1
+audio/swing, clash   20 Sword Sound Effects by StarNinjas
+audio/hoof       Horse trotting
+audio/thud       5 hit sounds + dying
+audio/hurt       Hurt sound effects
+audio/whoosh     Swishes sound pack
+audio/victory    Victory fanfare (short)

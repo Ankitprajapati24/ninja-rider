@@ -64,6 +64,20 @@ export function windy(material, bend, extra = '') {
   return material;
 }
 
+// Gives a cone the ragged, drooping edge of pine branches.
+export function boughs(cone) {
+  const pos = cone.attributes.position;
+  let low = Infinity;
+  for (let i = 0; i < pos.count; i++) low = Math.min(low, pos.getY(i));
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i), turn = Math.round((Math.atan2(z, x) / Math.PI) * 9);
+    const out = turn % 2 ? 1.16 : 0.8, drop = pos.getY(i) - low < 0.01 && turn % 2 ? 0.28 : 0;
+    pos.setXYZ(i, x * out, pos.getY(i) - drop, z * out);
+  }
+  cone.computeVertexNormals();
+  return cone;
+}
+
 function pineGeometry() {
   const paint = (geo, hex) => {
     const c = new THREE.Color(hex), n = geo.attributes.position.count, colors = new Float32Array(n * 3);
@@ -74,7 +88,7 @@ function pineGeometry() {
   const parts = [paint(new THREE.CylinderGeometry(0.13, 0.26, 3.4, 6, 1, true).translate(0, 1.7, 0), 0x4a3526)];
   for (let j = 0; j < 3; j++) {
     const r = 1.5 - j * 0.33;
-    parts.push(paint(new THREE.ConeGeometry(r, 2.6, 8, 1, true).translate(0, 3.5 + j * 1.45, 0), [0x1f4229, 0x28522f, 0x336338][j]));
+    parts.push(paint(boughs(new THREE.ConeGeometry(r, 2.6, 18, 1, true)).translate(0, 3.5 + j * 1.45, 0), [0x1f4229, 0x28522f, 0x336338][j]));
   }
   return mergeGeometries(parts);
 }
@@ -101,7 +115,7 @@ function tuftGeometry() {
 export function createTerrain(scene, isFree, phone) {
   const dummy = new THREE.Object3D(), color = new THREE.Color();
   const material = groundMaterial();
-  const pine = pineGeometry(), pineMat = windy(new THREE.MeshLambertMaterial({ vertexColors: true }), 'position.y * position.y * 0.006');
+  const pine = pineGeometry(), pineMat = windy(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }), 'position.y * position.y * 0.006');
   const tuft = tuftGeometry();
   const tuftMat = windy(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), 'position.y * position.y * 1.5', `
         float gone = smoothstep(${phone ? '16.0, 26.0' : '26.0, 40.0'}, distance(root.xz, uRider.xz));

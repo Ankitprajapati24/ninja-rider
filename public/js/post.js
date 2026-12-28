@@ -25,8 +25,13 @@ const SPEED_BLUR = {
       // a different start for each pixel turns the steps between samples into fine grain
       float jitter = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
       vec3 c = vec3(0.0);
-      for (int i = 0; i < 9; i++) c += texture2D(tDiffuse, vUv - away * k * ((float(i) + jitter) / 9.0)).rgb;
-      gl_FragColor = vec4(c / 9.0, 1.0);
+      if (k < 0.0005) c = texture2D(tDiffuse, vUv).rgb;
+      else for (int i = 0; i < 9; i++) c += texture2D(tDiffuse, vUv - away * k * ((float(i) + jitter) / 9.0)).rgb / 9.0;
+      // a little colour contrast, and darker corners that lead the eye to the rider
+      float grey = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = max(mix(vec3(grey), c, 1.12), 0.0);
+      vec2 edge = vUv - 0.5;
+      gl_FragColor = vec4(c * (1.0 - 0.75 * smoothstep(0.18, 0.62, dot(edge, edge) * 1.3)), 1.0);
     }`,
 };
 
@@ -54,8 +59,9 @@ export function createPost(renderer, scene, camera, phone) {
     setBloom(on) { bloom.enabled = on; },
     // speed: 0 still .. 1 full gallop; horses: the player first, then rivals, as { x, y, z, ground }
     render(speed, horses) {
-      blur.enabled = blurOn && speed > 0.02;
-      if (blur.enabled) {
+      const amount = blurOn && speed > 0.02 ? speed * 0.06 : 0;
+      blur.uniforms.uAmount.value = amount;
+      if (amount > 0) {
         blur.uniforms.uSharp.value.forEach((spot, i) => {
           const horse = horses[i];
           if (!horse) return spot.set(9, 9, 0.01);
@@ -64,7 +70,6 @@ export function createPost(renderer, scene, camera, phone) {
           if (_v.z > 1) return spot.set(9, 9, 0.01); // behind the camera
           spot.set(_v.x / 2 + 0.5, _v.y / 2 + 0.5, Math.max(0.03, Math.abs(_w.y - _v.y) / 2));
         });
-        blur.uniforms.uAmount.value = speed * 0.075;
       }
       composer.render();
     },

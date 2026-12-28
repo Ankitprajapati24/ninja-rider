@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { mat, mesh, compact } from './util.js';
-import { seeded } from './noise.js';
+import { seeded, perlin } from './noise.js';
 import { heightAt, WATER_Y } from './land.js';
-import { createTerrain } from './terrain.js';
+import { createTerrain, boughs } from './terrain.js';
 
 const FOG = 0x13203a;
 // same side as the moon in assets/night-sky.hdr, but higher so shadows stay short
 const MOON_OFFSET = new THREE.Vector3(33, 36, 24);
+const SUN_OFFSET = new THREE.Vector3(-20, 24, 46), KEY_DISTANCE = 54;
 const LEFT_FIELD = 80, HOME = { x: 0, z: 0 };
 const NIGHT_LIGHT = new THREE.Color(0x7f9be0), SUNSET_LIGHT = new THREE.Color(0xffb27d), MOONLIGHT = new THREE.Color(0xa9c2ff);
 const PETALS = 500, PETAL_BOX = 22;
@@ -20,6 +21,21 @@ function petalTexture() {
   g.ellipse(16, 16, 14, 8, 0.6, 0, Math.PI * 2);
   g.fill();
   return new THREE.CanvasTexture(c);
+}
+
+// Turns a smooth ball into a clump of blossom: bumps pushed in and out, darker in the hollows.
+function leafy(geometry, depth) {
+  const pos = geometry.attributes.position, colors = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const bump = perlin(x * 2.6 + z * 1.3 + 7, y * 2.6 - z * 1.9) + 0.6 * perlin(x * 6 - y * 3, z * 6 + y * 2);
+    const r = 1 + bump * depth, shade = 0.75 + bump * 0.55;
+    pos.setXYZ(i, x * r, y * r, z * r);
+    colors.set([shade, shade * 0.92, shade * 0.96], i * 3);
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
 export function createWorld(scene, phone) {
@@ -92,10 +108,10 @@ export function createWorld(scene, phone) {
     return n;
   };
 
-  const bark = mat(0x4a3526, 0.95), needles = mat(0x24492c, 0.9), blossom = mat(0xf3a9c0, 0.85);
+  const bark = mat(0x4a3526, 0.95), needles = mat(0x24492c, 0.9, 0, { flatShading: true }), blossom = mat(0xf3a9c0, 0.85, 0, { vertexColors: true, flatShading: true });
   const SAKURA = 16, PINES = 110, ROCKS = 34;
   const sTrunks = inst(new THREE.CylinderGeometry(0.14, 0.24, 2.4, 8), bark, SAKURA);
-  const sCrowns = inst(new THREE.IcosahedronGeometry(1, 2), blossom, SAKURA * 4);
+  const sCrowns = inst(leafy(new THREE.IcosahedronGeometry(1, 4), 0.42), blossom, SAKURA * 4);
   const sakuraPlaced = scatter(SAKURA, 20, 44, 0.3, (i, x, z, dry) => {
     const k = (0.85 + rand() * 0.5) * dry;
     put(sTrunks, i, x, 1.2 * k, z, k, k, k);
@@ -105,7 +121,7 @@ export function createWorld(scene, phone) {
     }
   });
   const pTrunks = inst(new THREE.CylinderGeometry(0.16, 0.3, 2.6, 8), bark, PINES);
-  const pTiers = inst(new THREE.ConeGeometry(1.5, 2.6, 9), needles, PINES * 3);
+  const pTiers = inst(boughs(new THREE.ConeGeometry(1.5, 2.6, 18, 3, true)), needles, PINES * 3);
   const pinesPlaced = scatter(PINES, 46, 170, 0.4, (i, x, z, dry) => {
     const k = (0.9 + rand() * 1.1) * dry;
     put(pTrunks, i, x, 1.3 * k, z, k, k, k);
@@ -161,12 +177,14 @@ export function createWorld(scene, phone) {
   // evening: 1 at sunset .. 0 at night
   function update(dt, t, center, evening) {
     skyLight.color.lerpColors(NIGHT_LIGHT, SUNSET_LIGHT, evening);
-    skyLight.intensity = 1.15 + 1.1 * evening;
-    moon.color.lerpColors(MOONLIGHT, SUNSET_LIGHT, evening * 0.7);
+    skyLight.intensity = 1.5 + 0.6 * evening;
+    moon.color.lerpColors(MOONLIGHT, SUNSET_LIGHT, evening);
+    moon.intensity = 2.3 + 1.1 * evening;
     ridgeMats.forEach((m, i) => m.color.copy(scene.fog.color).multiplyScalar(i ? 0.5 : 0.75));
     terrain.update(t, center.x, center.z);
     ridges.position.set(center.x, 0, center.z);
-    moon.position.copy(center).add(MOON_OFFSET);
+    // one light plays both parts: it swings slowly from the low sun to the moon
+    moon.position.lerpVectors(MOON_OFFSET, SUN_OFFSET, evening).setLength(KEY_DISTANCE).add(center);
     moon.target.position.copy(center);
     for (let i = 0; i < PETALS; i++) {
       const k = i * 3;
@@ -191,8 +209,23 @@ export function createWorld(scene, phone) {
     }
   }
 
+  // How much of the line from `from` to `to` is clear of trunks and posts, 0..1, so the camera can move in.
+  function clearView(from, to) {
+    const dx = to.x - from.x, dz = to.z - from.z, len2 = dx * dx + dz * dz;
+    let clear = 1;
+    const check = (o) => {
+      if (o.soft) return;
+      const t = ((o.x - from.x) * dx + (o.z - from.z) * dz) / len2;
+      if (t < 0.25 || t > 1.05) return;
+      if (Math.hypot(from.x + dx * t - o.x, from.z + dz * t - o.z) < o.r + 0.3) clear = Math.min(clear, t - 0.08);
+    };
+    obstacles.forEach(check);
+    terrain.treesNear(to.x, to.z).forEach(check);
+    return clear;
+  }
+
   // Targets and orbs appear in the fighting field, or around a rider who has left it.
   const fieldCentre = (rider) => (Math.hypot(rider.x, rider.z) > LEFT_FIELD ? rider : HOME);
 
-  return { obstacles, isFree, collide, fieldCentre, terrain, update };
+  return { obstacles, isFree, collide, clearView, fieldCentre, terrain, update };
 }

@@ -2,6 +2,18 @@
 
 What was built, how, and where it lives. Newest first. Decisions and rules are in [MEMORY.md](MEMORY.md).
 
+## 28 December 2026, better sound and view
+
+| Item | How it works here | File |
+|---|---|---|
+| Music | Real orchestra recordings: calm in the menu, battle music in a round, war drums added in the last 10 seconds. Music dips under heavy hits. | `audio.js`, `assets/audio/` |
+| Sounds | Real sword, hoof, hit, voice and rain recordings. Each has several takes, so it never repeats the same one twice in a row. | `audio.js` |
+| Camera | Behind and above the right shoulder. Moves back at a gallop, leans toward the nearest rival, and moves in when a tree is in the way. | `main.js` (`moveCamera`), `world.js` (`clearView`) |
+| Light | All lights on the horses are gone. One light moves from the low sun to the moon during a round. | `world.js`, `sky.js` |
+| Trees | Blossom and pine shapes are rough and leafy instead of smooth balls and cones. | `world.js`, `terrain.js` |
+
+Skills installed for this project, from github.com/gamedev-skills/awesome-gamedev-agent-skills (Apache-2.0): audio-design, camera-systems, game-visuals, game-feel, threejs-materials-lighting. They are in `.claude/skills/`, which git does not track.
+
 ## 28 December 2026, step 1b: a natural, endless world
 
 Removed the festival road, shops, houses, people, neon signs, string lights and cart from step 1. They did not fit the game.
@@ -32,12 +44,13 @@ Speed work: sky painted one strip per frame, lake mirror drawn every other frame
 | Rage moves | Hits, dodges and orbs fill the bar. Press E or Rage. | `main.js` |
 | Restart | ⟳ button and T key. A restarted round keeps its server id, so it does not use up the start limit. | `ui.js` |
 | Phone controls | Stick under the left thumb, round buttons under the right. | `main.js`, `index.html` |
-| Night look | Night sky photo for light, glow, lantern beams, rain, motion blur behind the horses. | `main.js`, `post.js`, `weather.js` |
-| Slow devices | Under 45 fps for 2 s, one thing switches off: reflections, blur, beams, half the grass, resolution, glow. | `quality.js` |
+| Night look | Night sky photo for light, glow, rain, motion blur behind the horses. The lantern beams were removed later. | `main.js`, `post.js`, `weather.js` |
+| Slow devices | Under 45 fps for 2 s, one thing switches off: reflections, blur, half the grass, resolution, glow. | `quality.js` |
 
 ## Not checked yet
 
 - A real phone.
+- How the music and sounds feel to the ear: levels were measured, but only a person can judge them.
 - Saving scores online: the local game has no database.
 
 ## How to run it

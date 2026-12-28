@@ -155,18 +155,6 @@ export function createHorse() {
   const fore = [foreLeg(1), foreLeg(-1)];
   const hind = [hindLeg(1), hindLeg(-1)];
 
-  // --- red lamps behind the saddle and a lantern on each side of the chest
-  const tailLamp = mat(0x3a0503, 0.4, 0, { emissive: 0xff1a0c, emissiveIntensity: 5 });
-  const lampGlass = mat(0xffe2ad, 0.4, 0, { emissive: 0xffc878, emissiveIntensity: 5 });
-  const chrome = mat(0xdfe6ee, 0.12, 1, { envMapIntensity: 1.6 });
-  const lamps = [];
-  for (const s of [1, -1]) {
-    ellipsoid(core, 0.045, 0.045, 0.03, tailLamp, s * 0.2, seatY - 0.02, -0.5);
-    const lamp = pivot(core, s * 0.27, 1.32, 0.78);
-    ellipsoid(lamp, 0.05, 0.06, 0.05, lampGlass);
-    mesh(new THREE.TorusGeometry(0.056, 0.01, 10, 24), chrome, lamp, 0, 0, 0.02);
-    lamps.push(lamp);
-  }
   compact(root, [torso]);
 
   // `steps` counts hoof strikes so the caller can time hoofbeats
@@ -248,5 +236,5 @@ export function createHorse() {
     repaint(root);
   }
 
-  return { root, core, saddle, bits, lamps, gait, paint, update };
+  return { root, core, saddle, bits, gait, paint, update };
 }

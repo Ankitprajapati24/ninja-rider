@@ -17,7 +17,7 @@ function loadMusicPref() {
 
 export function createAudio() {
   let ctx = null, master = null, sfx = null, music = null, duck = null, noiseBuffer = null;
-  let muted = false, musicOn = loadMusicPref(), intensity = 0;
+  let muted = false, musicOn = loadMusicPref(), intensity = 0, raining = false;
   const buffers = {}, lastTake = {}, layers = {};
 
   // master <- limiter <- [duck <- music], sfx, rain
@@ -85,7 +85,7 @@ export function createAudio() {
 
   // Calm music in the menu, battle music in a round, war drums on top in the final seconds.
   function mix() {
-    const want = { calm: intensity === 0 ? CALM : 0, battle: intensity > 0 ? BATTLE : 0, drums: intensity > 1 ? DRUMS : 0, rain: RAIN };
+    const want = { calm: intensity === 0 ? CALM : 0, battle: intensity > 0 ? BATTLE : 0, drums: intensity > 1 ? DRUMS : 0, rain: raining ? RAIN : 0 };
     for (const [name, gain] of Object.entries(layers)) gain.gain.setTargetAtTime(want[name], ctx.currentTime, FADE / 3);
   }
 
@@ -158,6 +158,10 @@ export function createAudio() {
       musicOn = value;
       try { localStorage.setItem(MUSIC_KEY, value ? 'on' : 'off'); } catch { /* not remembered */ }
       if (music) music.gain.setTargetAtTime(value ? 1 : 0, ctx.currentTime, 0.15);
+    },
+    setRain(on) {
+      raining = on;
+      if (ctx) mix();
     },
     // 0 menu, 1 riding, 2 final seconds
     setIntensity(level) {

@@ -130,7 +130,12 @@ export function createRivals(scene, world, hooks) {
       const sx = foe.x - other.x, sz = foe.z - other.z, d = Math.hypot(sx, sz);
       if (d < SPACING && d > 1e-4) { foe.x += (sx / d) * (SPACING - d); foe.z += (sz / d) * (SPACING - d); }
     }
-    world.collide(foe, RADIUS);
+    const bump = world.collide(foe, RADIUS);
+    if (bump > 0.3) {
+      // turn away from whatever is in the road
+      foe.speed *= 1 - bump * Math.min(1, 5 * dt);
+      foe.yaw += foe.side * 2.6 * dt;
+    }
     foe.vx = (foe.x - ox) / dt;
     foe.vz = (foe.z - oz) / dt;
     return dist;

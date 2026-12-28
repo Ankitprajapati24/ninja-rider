@@ -2,6 +2,16 @@
 
 What was built, how, and where it lives. Newest first. Decisions and rules are in [MEMORY.md](MEMORY.md).
 
+## 29 December 2026, a solid, natural mountain world
+
+| Item | How it works here | File |
+|---|---|---|
+| Solid objects | The horse is checked at chest, belly and rump, so no part goes through a trunk, rock, bamboo clump, gate or lantern. Hitting one stops the horse. Branches start above the rider's head. Thrown stars stop at trunks too. | `world.js` (`collide`), `terrain.js` |
+| Time of day | Morning, Day, Evening or Night, chosen in the menu or while paused, and remembered. Rain falls only at night. | `times.js`, `sky.js`, `world.js`, `ui.js` |
+| No flashy lights | Lanterns are plain stone. Targets do not glow, and the glow and blur are much weaker. | `world.js`, `combat.js`, `post.js` |
+| Mountains | Three ranges of steep peaks with mist at their feet, made with ridged Perlin noise. | `world.js` (`rangeGeometry`) |
+| Bamboo | Groves of arching bamboo that move in the wind. | `terrain.js` |
+
 ## 28 December 2026, better sound and view
 
 | Item | How it works here | File |
@@ -9,7 +19,7 @@ What was built, how, and where it lives. Newest first. Decisions and rules are i
 | Music | Real orchestra recordings: calm in the menu, battle music in a round, war drums added in the last 10 seconds. Music dips under heavy hits. | `audio.js`, `assets/audio/` |
 | Sounds | Real sword, hoof, hit, voice and rain recordings. Each has several takes, so it never repeats the same one twice in a row. | `audio.js` |
 | Camera | Behind and above the right shoulder. Moves back at a gallop, leans toward the nearest rival, and moves in when a tree is in the way. | `main.js` (`moveCamera`), `world.js` (`clearView`) |
-| Light | All lights on the horses are gone. One light moves from the low sun to the moon during a round. | `world.js`, `sky.js` |
+| Light | All lights on the horses are gone. One light is the sun or the moon, set by the time of day. | `world.js`, `sky.js` |
 | Trees | Blossom and pine shapes are rough and leafy instead of smooth balls and cones. | `world.js`, `terrain.js` |
 
 Skills installed for this project, from github.com/gamedev-skills/awesome-gamedev-agent-skills (Apache-2.0): audio-design, camera-systems, game-visuals, game-feel, threejs-materials-lighting. They are in `.claude/skills/`, which git does not track.
@@ -28,7 +38,7 @@ Removed the festival road, shops, houses, people, neon signs, string lights and 
 | Poisson scatter (पेड़) | Trees are random but never closer than 6.5 m. Perlin noise leaves clearings. | `noise.js`, `terrain.js` |
 | Wind shader (हवा में घास) | Gusts cross the grass and trees. Hooves part the grass. | `terrain.js` |
 | Volumetric clouds (बादल) | Steps through a layer of 3D noise, shaded toward the sun. | `sky.js` |
-| Atmospheric scattering (शाम का आसमान) | Sunlight is followed through the air, so the low sun turns the sky orange. A round starts at sunset and ends at night. | `sky.js` |
+| Atmospheric scattering (शाम का आसमान) | Sunlight is followed through the air, so the low sun turns the sky orange. The time is now chosen by the player. | `sky.js` |
 | Chunk streaming (दुनिया कभी ख़त्म ना हो) | 81 squares of 48 m around the rider. Squares left behind are reused ahead. | `terrain.js` |
 
 Rivals, targets and orbs follow a rider who leaves the middle field.

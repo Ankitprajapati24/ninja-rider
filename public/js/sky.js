@@ -1,16 +1,11 @@
 import * as THREE from 'three';
-import { clamp, lerp, smoothstep } from './ease.js';
 
 const WIDTH = 768, HEIGHT = 192, STRIPS = 12;
-const SUN_FROM = 3.2, SUN_TO = -7;               // degrees above the horizon at the start and the end of a round
-const SUN_HEADING = new THREE.Vector2(-0.4, 0.92).normalize();
-const NIGHT_FOG = new THREE.Color(0x16243f), DUSK_FOG = new THREE.Color(0x86685c);
-
 const FULL_SCREEN = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 // the panorama gives half its rows to the 15 degrees above the horizon, where the colours are
 const LAYOUT = 'float toHeight(float v) { return v * v * 1.5708; } float toV(float h) { return sqrt(max(h, 0.0) / 1.5708); }';
 
-const PANORAMA = `varying vec2 vUv; uniform vec3 uSun; uniform float uTime;
+const PANORAMA = `varying vec2 vUv; uniform vec3 uSun; uniform float uTime, uGain, uCover;
   ${LAYOUT}
   const float EARTH = 6371e3, AIR = 6471e3, HR = 8e3, HM = 1.2e3;
   const vec3 RAYLEIGH = vec3(5.8e-6, 13.5e-6, 33.1e-6); const float MIE = 9e-6;
@@ -51,15 +46,17 @@ const PANORAMA = `varying vec2 vUv; uniform vec3 uSun; uniform float uTime;
     float layer = smoothstep(1.4, 1.75, p.y) * smoothstep(2.7, 2.0, p.y);
     p += vec3(uTime * 0.012, 0.0, uTime * 0.007);
     float d = noise(p * 0.75) * 0.55 + noise(p * 1.9) * 0.27 + noise(p * 4.3) * 0.13 + noise(p * 9.0) * 0.06;
-    return max(0.0, d - 0.545) * layer * 6.5;
+    return max(0.0, d - uCover) * layer * 6.5;
   }
   void main() {
     float az = (vUv.x - 0.5) * 6.28318, el = toHeight(vUv.y);
     vec3 dir = vec3(cos(el) * cos(az), sin(el), cos(el) * sin(az));
-    vec3 sky = atmosphere(dir);
+    vec3 sky = min(atmosphere(dir) * uGain, vec3(2.0));
     // Volumetric clouds: step through a layer of 3D noise; at each step look toward the light to see how shaded it is
     vec3 light = vec3(0.0); float through = 1.0;
-    vec3 lit = atmosphere(normalize(vec3(uSun.x, 0.07, uSun.z))) * 1.1 + vec3(0.022, 0.03, 0.05);
+    vec3 lit = atmosphere(normalize(vec3(uSun.x, 0.07, uSun.z))) * 1.1 * uGain + vec3(0.022, 0.03, 0.05);
+    float high = smoothstep(0.1, 0.5, uSun.y); // white clouds under a high sun
+    lit = mix(lit, vec3(1.15, 1.13, 1.1), high);
     if (dir.y > 0.035) {
       float from = 1.4 / dir.y, to = min(2.7 / dir.y, from + 7.0), size = (to - from) / 16.0;
       float t = from + size * hash(vec3(gl_FragCoord.xy, 1.0));
@@ -78,13 +75,13 @@ const PANORAMA = `varying vec2 vUv; uniform vec3 uSun; uniform float uTime;
     gl_FragColor = vec4(sky * through + light, through);
   }`;
 
-// The evening sky. The costly part is painted into a panorama a strip at a time, a twelfth each frame;
+// The sky. The costly part is painted into a panorama a strip at a time, a twelfth each frame;
 // the dome itself only looks it up and adds the moonlit night photo behind the clouds.
 export function createSky(scene, renderer) {
   const target = new THREE.WebGLRenderTarget(WIDTH, HEIGHT, { type: THREE.HalfFloatType, depthBuffer: false, wrapS: THREE.RepeatWrapping });
   const sun = new THREE.Vector3();
   const painter = new THREE.ShaderMaterial({ vertexShader: FULL_SCREEN, fragmentShader: PANORAMA, depthTest: false, depthWrite: false,
-    uniforms: { uSun: { value: sun }, uTime: { value: 0 } } });
+    uniforms: { uSun: { value: sun }, uTime: { value: 0 }, uGain: { value: 1 }, uCover: { value: 0.55 } } });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), painter), flat = new THREE.Camera(), stage = new THREE.Scene();
   quad.frustumCulled = false;
   stage.add(quad);
@@ -119,19 +116,35 @@ export function createSky(scene, renderer) {
     renderer.setRenderTarget(before);
   }
 
+  const pmrem = new THREE.PMREMGenerator(renderer), surroundings = new THREE.Scene();
+  let light = null;
+
   return {
     setNight(texture) { domeMat.uniforms.tNight.value = texture; },
-    // evening: 1 at sunset .. 0 at night; whole: repaint everything now
-    update(time, evening, camera, whole = false) {
-      const height = THREE.MathUtils.degToRad(lerp(SUN_TO, SUN_FROM, evening));
-      sun.set(SUN_HEADING.x * Math.cos(height), Math.sin(height), SUN_HEADING.y * Math.cos(height));
-      painter.uniforms.uTime.value = time;
-      domeMat.uniforms.uNight.value = lerp(0.17, 0.05, evening);
-      fog.lerpColors(NIGHT_FOG, DUSK_FOG, smoothstep(0.35, 1, clamp(evening, 0, 1)) * 0.75);
+    // time: one of TIMES. Repaints the whole sky, and lights shiny things with it.
+    setTime(time, clock) {
+      const height = THREE.MathUtils.degToRad(time.sun);
+      sun.set(time.heading[0] * Math.cos(height), Math.sin(height), time.heading[1] * Math.cos(height)).normalize();
+      Object.assign(painter.uniforms.uGain, { value: time.gain });
+      Object.assign(painter.uniforms.uCover, { value: time.cover });
+      painter.uniforms.uTime.value = clock;
+      domeMat.uniforms.uNight.value = domeMat.uniforms.tNight.value ? time.stars : 0;
+      fog.set(time.fog);
       domeMat.uniforms.uFog.value.copy(fog);
+      paint(0, STRIPS);
+      surroundings.add(dome);
+      dome.position.set(0, 0, 0);
+      const next = pmrem.fromScene(surroundings, 0.02, 1, 2000);
+      scene.add(dome);
+      light?.dispose();
+      light = next;
+      scene.environment = next.texture;
+    },
+    update(clock, camera) {
+      painter.uniforms.uTime.value = clock;
       dome.position.copy(camera.position);
-      if (whole) paint(0, STRIPS);
-      else { paint(strip, 1); strip = (strip + 1) % STRIPS; }
+      paint(strip, 1);
+      strip = (strip + 1) % STRIPS;
     },
   };
 }

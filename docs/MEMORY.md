@@ -5,7 +5,10 @@ What was built is in [RECORD.md](RECORD.md).
 ## Rules from Ankit
 - The horse stays. No auto.
 - No road, shops or people. The auto list was an example of techniques, not things to build.
-- No lights on the horses.
+- The place is a natural Japanese or Chinese mountain area: hills, trees, water. No roads, houses, shops or street lights.
+- No lights on the horses and no flashy lights anywhere.
+- The player chooses the time of day. Night is never forced.
+- Everything solid must be solid: nobody rides through trees, rocks or walls.
 - Use real recorded music and sound, not computer-made tones.
 - Fights matter more than targets.
 - Characters are original. fightkaro.com is inspiration only.

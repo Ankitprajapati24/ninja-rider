@@ -6,7 +6,7 @@ const SPAN = 440;
 
 // Moving ripples bend a mirror image of the world; the water is clearer when you look straight down.
 const WATER_SHADER = {
-  uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, uTime: { value: 0 }, uMirror: { value: 1 },
+  uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, uTime: { value: 0 }, uMirror: { value: 1 }, uRain: { value: 0 },
     uSky: { value: new THREE.Color() }, uFog: { value: new THREE.Color() } },
   vertexShader: `uniform mat4 textureMatrix; varying vec4 vMirror; varying vec3 vWorld;
     void main() {
@@ -15,7 +15,7 @@ const WATER_SHADER = {
       vWorld = world.xyz;
       gl_Position = projectionMatrix * viewMatrix * world;
     }`,
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, uMirror; uniform vec3 uSky, uFog; varying vec4 vMirror; varying vec3 vWorld;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, uMirror, uRain; uniform vec3 uSky, uFog; varying vec4 vMirror; varying vec3 vWorld;
     // slope of a few crossing waves
     vec2 wave(vec2 p, vec2 dir, float size, float speed) { return dir * cos(dot(p, dir) * size + uTime * speed); }
     float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
@@ -31,7 +31,7 @@ const WATER_SHADER = {
       // rings where rain lands
       vec2 cell = floor(p * 1.4), spot = fract(p * 1.4) - 0.5;
       float age = fract(uTime * 1.1 + hash(cell)), ring = smoothstep(0.05, 0.0, abs(length(spot) - age * 0.45)) * (1.0 - age);
-      vec3 c = mix(vec3(0.006, 0.028, 0.036), mirror, clamp(fresnel * 1.15, 0.0, 1.0)) + ring * 0.05 * smoothstep(40.0, 5.0, far);
+      vec3 c = mix(vec3(0.006, 0.028, 0.036), mirror, clamp(fresnel * 1.15, 0.0, 1.0)) + ring * 0.05 * uRain * smoothstep(40.0, 5.0, far);
       gl_FragColor = vec4(mix(c, uFog, smoothstep(60.0, 200.0, far)), mix(0.9, 1.0, fresnel));
     }`.replace('n0(p)', 'vec2(sin(p.y * 0.4), cos(p.x * 0.37))'),
 };
@@ -66,6 +66,7 @@ export function createWater(scene, terrain) {
       water.updateMatrixWorld();
       mirror.call(water, renderer, scene, camera);
     },
+    setRain(on) { u.uRain.value = on ? 1 : 0; },
     setReflections(value) { on = value; u.uMirror.value = value ? 1 : 0; },
   };
 }

@@ -71,14 +71,34 @@ function createPool(scene, geometry, material, size, behaviour) {
   return { spawn, update };
 }
 
+// Soft puffs that always face the camera.
+function dustMaterial() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d'), fade = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+  fade.addColorStop(0, 'rgba(255,255,255,0.8)');
+  fade.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = fade;
+  g.fillRect(0, 0, 64, 64);
+  const material = new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(c), transparent: true, opacity: 0.3, depthWrite: false });
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
+      .replace('#include <defaultnormal_vertex>', 'vec3 transformedNormal = normalMatrix * objectNormal;')
+      .replace('#include <project_vertex>', `vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        mvPosition.xy += position.xy * length(instanceMatrix[0].xyz);
+        gl_Position = projectionMatrix * mvPosition;`);
+  };
+  return material;
+}
+
 // Heights passed to these effects are above the ground at that spot.
 export function createEffects(scene, camera) {
   const chips = createPool(scene, new THREE.BoxGeometry(1, 0.35, 1), new THREE.MeshLambertMaterial(), 240,
     { gravity: 11, drag: 0.6, puff: false });
   const sparks = createPool(scene, new THREE.OctahedronGeometry(0.5, 0),
     new THREE.MeshBasicMaterial({ toneMapped: false }), 160, { gravity: 1.5, drag: 2.2, puff: false });
-  const dust = createPool(scene, new THREE.IcosahedronGeometry(1, 1),
-    new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.13, depthWrite: false }), 120,
+  const dust = createPool(scene, new THREE.PlaneGeometry(2.6, 2.6), dustMaterial(), 120,
     { gravity: -0.4, drag: 2.5, puff: true });
 
   const vel = new THREE.Vector3();
@@ -156,7 +176,7 @@ export function createEffects(scene, camera) {
     },
     ring(x, z, color, radius) {
       ringMesh.position.set(x, rideHeight(x, z) + 0.15, z);
-      ringMat.color.set(color).multiplyScalar(2.5);
+      ringMat.color.set(color);
       ringRadius = radius;
       ringTime = RING_LIFE;
     },

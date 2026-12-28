@@ -36,6 +36,7 @@ export function createWeather(scene) {
   scene.add(rain);
 
   return {
+    setRain(on) { rain.visible = on; },
     update(t, camera) {
       rainMat.uniforms.uTime.value = t;
       rainMat.uniforms.uCenter.value.copy(camera.position);

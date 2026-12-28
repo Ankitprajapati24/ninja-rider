@@ -30,7 +30,7 @@ export function createOrbs(scene, world, onCollect) {
     const group = new THREE.Group();
     const core = new THREE.Mesh(coreGeo, coreMat);
     const halo = new THREE.Sprite(haloMat);
-    halo.scale.setScalar(1.1);
+    halo.scale.setScalar(0.75);
     group.add(core, halo);
     scene.add(group);
     return { x: 0, z: 0, y: LOW, group, phase: i * 1.7, timer: 0, active: false };

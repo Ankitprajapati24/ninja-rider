@@ -31,7 +31,7 @@ const SPEED_BLUR = {
       float grey = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c = max(mix(vec3(grey), c, 1.12), 0.0);
       vec2 edge = vUv - 0.5;
-      gl_FragColor = vec4(c * (1.0 - 0.75 * smoothstep(0.18, 0.62, dot(edge, edge) * 1.3)), 1.0);
+      gl_FragColor = vec4(c * (1.0 - 0.4 * smoothstep(0.18, 0.62, dot(edge, edge) * 1.3)), 1.0);
     }`,
 };
 
@@ -39,7 +39,7 @@ export function createPost(renderer, scene, camera, phone) {
   const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: phone ? 0 : 2 });
   const composer = new EffectComposer(renderer, target);
   const blur = new ShaderPass(SPEED_BLUR);
-  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.5, 1);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.22, 0.4, 1.1);
   // glow is soft anyway, so half resolution looks the same and costs a quarter
   const setBloomSize = bloom.setSize.bind(bloom);
   bloom.setSize = (w, h) => setBloomSize(Math.ceil(w / 2), Math.ceil(h / 2));
@@ -59,7 +59,7 @@ export function createPost(renderer, scene, camera, phone) {
     setBloom(on) { bloom.enabled = on; },
     // speed: 0 still .. 1 full gallop; horses: the player first, then rivals, as { x, y, z, ground }
     render(speed, horses) {
-      const amount = blurOn && speed > 0.02 ? speed * 0.06 : 0;
+      const amount = blurOn && speed > 0.02 ? speed * 0.032 : 0;
       blur.uniforms.uAmount.value = amount;
       if (amount > 0) {
         blur.uniforms.uSharp.value.forEach((spot, i) => {

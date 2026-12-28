@@ -11,6 +11,7 @@ import { createMount } from './mount.js';
 import { createRivals } from './rivals.js';
 import { createPost } from './post.js';
 import { createQuality } from './quality.js';
+import { timeById } from './times.js';
 import { FIGHTERS, fighterById } from './fighters.js';
 import { takePortraits } from './portraits.js';
 import { createCombat } from './combat.js';
@@ -35,7 +36,7 @@ const ORB_HEAL = 10, DOWN_TIME = 2.2, GUARD_TIME = 1.8, SPECIAL_TICK = 0.12;
 const BASE_FOV = 54, GALLOP_FOV = 64,
   // the camera: behind and just above the right shoulder, further back at a gallop and in a fight
   NEAR_DIST = 4.6, FAR_DIST = 6.3, FIGHT_DIST = 1.1, SHOULDER = 0.75, LOOK_HEIGHT = 2.1, LOOK_AHEAD = 1.5, TILT = 1.46, FIGHT_RANGE = 11,
-  MOON_CAP = 40, WADE = 0.5, EVENING = 80, MAX_PIXELS = 1.1e6, WARM_UP = 3;
+  MOON_CAP = 40, WADE = 0.5, MAX_PIXELS = 1.1e6, WARM_UP = 3;
 const UP = new THREE.Vector3(0, 1, 0);
 const ONE_SHOT = { Space: 'jump', KeyR: 'rear', KeyF: 'slash', KeyG: 'throw', KeyE: 'special' };
 const SCROLL_KEYS = ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
@@ -69,6 +70,7 @@ function start() {
   controls.addEventListener('end', () => { dragging = false; chaseHold = 1.5; });
 
   const START = { x: 0, z: 0, y: 0, vy: 0, yaw: 0, speed: 0, turn: 0, rearT: -1, grounded: true, down: 0, guard: 0, rage: 0, ground: 0 };
+  const clock = new THREE.Clock();
   const rider = { ...START, hp: 100 };
   const stick = { active: false, x: 0, y: 0 }; // the phone thumb stick, each axis -1..1
   let special = null, hitStop = 0, lift = 0; // lift: the ground height the camera follows, smoothed
@@ -108,8 +110,17 @@ function start() {
     },
     banner: hud.banner,
   });
-  const ui = createUi({ api, game, audio, onFighter: (id) => mount.setFighter(fighterById(id)) });
+  const ui = createUi({ api, game, audio, onFighter: (id) => mount.setFighter(fighterById(id)), onTime: setTime });
   api.visit();
+
+  function setTime(id) {
+    const time = timeById(id);
+    sky.setTime(time, clock.elapsedTime);
+    world.setTime(time);
+    weather.setRain(time.rain > 0);
+    water.setRain(time.rain > 0);
+    audio.setRain(time.rain > 0);
+  }
 
   const post = createPost(renderer, scene, camera, phone);
   const quality = createQuality([
@@ -124,10 +135,7 @@ function start() {
     const cap = THREE.DataUtils.toHalfFloat(MOON_CAP), one = THREE.DataUtils.toHalfFloat(1), data = night.image.data;
     for (let i = 0; i < data.length; i++) data[i] = Math.min(data[i], i % 4 === 3 ? one : cap);
     sky.setNight(night);
-    night.mapping = THREE.EquirectangularReflectionMapping;
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromEquirectangular(night).texture;
-    pmrem.dispose();
+    setTime(ui.time);
     takePortraits(renderer, scene.environment, ui.setPortrait);
   });
 
@@ -225,7 +233,7 @@ function start() {
       combat.storm(offset.set(rider.x, rider.ground + 2.2, rider.z).clone(), forward, move.damage);
     } else if (move.kind === 'slam') {
       mount.rider.slash();
-      effects.puff(rider.x, rider.z, 7, 26, 0x9fb0c8);
+      effects.puff(rider.x, rider.z, 7, 26, 0xb09c78);
       combat.slashAt(rider, { reach: move.reach, damage: move.damage, kind: 'special' });
     } else {
       special = { move, left: move.time, tick: 0 };
@@ -385,7 +393,15 @@ function start() {
     rider.x += forward.x * rider.speed * dt;
     rider.z += forward.z * rider.speed * dt;
 
-    world.collide(rider, RIDER_RADIUS);
+    const bump = world.collide(rider, RIDER_RADIUS);
+    if (bump > 0.25) {
+      // running into a trunk or a rock stops the horse, and is felt at speed
+      if (bump > 0.6 && rider.speed > 7 && game.state === 'playing') {
+        effects.shake(0.35);
+        audio.knock();
+      }
+      rider.speed *= bump > 0.6 ? Math.exp(-14 * dt) : Math.exp(-3 * dt);
+    }
 
     if (!rider.grounded) {
       rider.vy -= GRAVITY * dt;
@@ -484,7 +500,6 @@ function start() {
   // shadows are redrawn on the frames when the road's reflection is not
   renderer.shadowMap.autoUpdate = false;
   let shadowFrame = 0;
-  const clock = new THREE.Clock();
   let time = 0, lastSteps = 0;
   renderer.setAnimationLoop(() => {
     const delta = clock.getDelta(), frame = Math.min(delta, 0.05);
@@ -514,15 +529,13 @@ function start() {
         lastSteps = horse.gait.steps;
         if (rider.grounded) {
           if (playing) audio.hoof(smoothstep(0, GALLOP, rider.speed));
-          if (rider.speed > TROT) effects.puff(rider.x - forward.x * 0.7, rider.z - forward.z * 0.7, 0.6, 2, 0xc9d6ea);
+          if (rider.speed > TROT) effects.puff(rider.x - forward.x * 0.7, rider.z - forward.z * 0.7, 0.6, 2, 0xb09c78);
         }
       }
     }
-    // a round starts at sunset and ends at night
-    const evening = clamp(1 - game.played / EVENING, 0, 1);
-    world.update(dt, time, horse.root.position, evening);
+    world.update(dt, time, horse.root.position);
     weather.update(time, camera);
-    sky.update(time, evening, camera);
+    sky.update(time, camera);
     controls.autoRotate = game.state === 'menu' || game.state === 'over';
     effects.removeShake();
     moveCamera(frame);

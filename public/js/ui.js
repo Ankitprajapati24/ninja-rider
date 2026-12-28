@@ -1,10 +1,11 @@
 import { formatScore } from './game.js';
 import { PORTFOLIO_URL } from './config.js';
 import { FIGHTERS, fighterById } from './fighters.js';
+import { TIMES, timeById } from './times.js';
 
 const NAME_PATTERN = /^[\p{L}\p{N} ._'-]+$/u;
 const MENU_BOARD_SIZE = 5;
-const FIGHTER_KEY = 'ninjaRider.fighter';
+const FIGHTER_KEY = 'ninjaRider.fighter', TIME_KEY = 'ninjaRider.time';
 
 function loadFighter() {
   try { return fighterById(localStorage.getItem(FIGHTER_KEY)).id; } catch { return FIGHTERS[0].id; }
@@ -45,8 +46,8 @@ function renderBoard(list, rows) {
 }
 
 // Menu, results and feedback screens, and the link between them and the server.
-// onFighter(id) puts the chosen fighter in the saddle.
-export function createUi({ api, game, audio, onFighter }) {
+// onTime(id) changes the time of day; onFighter(id) puts the chosen fighter in the saddle.
+export function createUi({ api, game, audio, onFighter, onTime }) {
   const $ = (id) => document.getElementById(id);
   const nameInput = $('playerName'), startBtn = $('startBtn'), nameError = $('nameError');
   const feedbackForm = $('feedbackForm'), feedbackSend = $('feedbackSend'), feedbackStatus = $('feedbackStatus');
@@ -82,6 +83,24 @@ export function createUi({ api, game, audio, onFighter }) {
     if (['playing', 'paused', 'countdown'].includes(game.state)) begin();
   }
 
+  // --- choosing the time of day, in the menu and while paused
+  let time = timeById(null).id;
+  try { time = timeById(localStorage.getItem(TIME_KEY)).id; } catch { /* the usual time */ }
+  const timeInputs = [...document.querySelectorAll('.times')].flatMap((group, g) => TIMES.map((t) => {
+    const label = document.createElement('label');
+    const input = Object.assign(document.createElement('input'), { type: 'radio', name: `time-${g}`, value: t.id });
+    label.append(input, Object.assign(document.createElement('span'), { textContent: t.name }));
+    input.addEventListener('change', () => pickTime(t.id));
+    group.append(label);
+    return input;
+  }));
+  function pickTime(id) {
+    time = id;
+    for (const input of timeInputs) input.checked = input.value === id;
+    try { localStorage.setItem(TIME_KEY, id); } catch { /* not remembered */ }
+    onTime(id);
+  }
+
   // --- choosing a fighter
   const cards = FIGHTERS.map((fighter) => {
     const label = document.createElement('label');
@@ -106,6 +125,7 @@ export function createUi({ api, game, audio, onFighter }) {
     onFighter(id);
   }
   pickFighter(loadFighter());
+  for (const input of timeInputs) input.checked = input.value === time;
 
   $('nameForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -213,6 +233,7 @@ export function createUi({ api, game, audio, onFighter }) {
 
   return {
     toggleMute,
+    get time() { return time; },
     playAgain: begin,
     restart,
     setPortrait(id, url) { cards.find((c) => c.id === id).picture.src = url; },

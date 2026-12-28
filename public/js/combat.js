@@ -42,10 +42,10 @@ function starGeometry() {
 export function createCombat(scene, world, rivals, onHit) {
   const wood = mat(0x6e5236, 0.9);
   const face = mat(0xffffff, 0.9, 0, { map: targetTexture('#fff3da', '#ff2f22'), emissive: 0xffffff,
-    emissiveMap: targetTexture('#4a4238', '#ff2f22'), emissiveIntensity: 0.55 });
-  const goldFace = mat(0xffffff, 0.35, 0.3, { map: targetTexture('#ffd75a', '#8a5a00'), emissive: 0xffa800, emissiveIntensity: 0.9 });
-  const goldRim = mat(0xe0b040, 0.4, 0.5, { emissive: 0xffb020, emissiveIntensity: 2.5 });
-  const rim = mat(0xc9b27a, 0.8, 0, { emissive: 0xff3a24, emissiveIntensity: 2 });
+    emissiveMap: targetTexture('#4a4238', '#ff2f22'), emissiveIntensity: 0.12 });
+  const goldFace = mat(0xffffff, 0.35, 0.3, { map: targetTexture('#ffd75a', '#8a5a00'), emissive: 0xffa800, emissiveIntensity: 0.25 });
+  const goldRim = mat(0xe0b040, 0.4, 0.5, { emissive: 0xffb020, emissiveIntensity: 0.5 });
+  const rim = mat(0xc9b27a, 0.8, 0, { emissive: 0xff3a24, emissiveIntensity: 0.15 });
   const plainMats = [rim, face, face], goldMats = [goldRim, goldFace, goldFace];
   const postGeo = new THREE.CylinderGeometry(0.06, 0.07, TARGET_Y, 10);
   const discGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.1, 28);
@@ -180,6 +180,10 @@ export function createCombat(scene, world, rivals, onHit) {
         star.life = 0;
         return;
       }
+    }
+    if (world.blocked(p.x, p.z) && p.y < heightAt(p.x, p.z) + 4) {
+      star.stuck = true; // caught in a trunk or a rock
+      return;
     }
     const floor = heightAt(p.x, p.z) + 0.04;
     if (p.y < floor) {

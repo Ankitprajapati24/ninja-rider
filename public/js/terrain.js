@@ -4,7 +4,7 @@ import { seeded, poisson, perlin } from './noise.js';
 import { heightAt, WATER_Y } from './land.js';
 
 const SIZE = 48, CELLS = 24, VIEW = 4;              // chunk width in metres, squares per side, chunks kept each way
-const TREE_GAP = 6.5, TREE_FROM = 64, TREE_MAX = 40, TREE_RADIUS = 0.4;
+const TREE_GAP = 6.5, TREE_FROM = 64, TREE_MAX = 40, TREE_RADIUS = 0.42;
 const TUFT_CELL = 14, TUFTS = 330, TUFT_CLEAR = 1.2;
 const BUILDS_PER_FRAME = 1, WATER_SEEN = 170;
 
@@ -60,6 +60,8 @@ export function windy(material, bend, extra = '') {
         vec2 push = vec2(0.8, 0.35) * (0.25 + gust) + vec2(0.12, 0.2) * flutter;
         ${extra}
         transformed.xz += push * (${bend});`);
+    // thin leaves are lit the same from both sides; without this their backs turn black
+    if (!material.flatShading) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
   };
   return material;
 }
@@ -85,10 +87,46 @@ function pineGeometry() {
     geo.deleteAttribute('uv');
     return geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   };
-  const parts = [paint(new THREE.CylinderGeometry(0.13, 0.26, 3.4, 6, 1, true).translate(0, 1.7, 0), 0x4a3526)];
+  const parts = [paint(new THREE.CylinderGeometry(0.15, 0.32, 4.8, 8, 1, true).translate(0, 2.4, 0), 0x4a3526)];
   for (let j = 0; j < 3; j++) {
     const r = 1.5 - j * 0.33;
-    parts.push(paint(boughs(new THREE.ConeGeometry(r, 2.6, 18, 1, true)).translate(0, 3.5 + j * 1.45, 0), [0x1f4229, 0x28522f, 0x336338][j]));
+    parts.push(paint(boughs(new THREE.ConeGeometry(r, 2.6, 18, 1, true)).translate(0, 4.7 + j * 1.5, 0), [0x1f4229, 0x28522f, 0x336338][j]));
+  }
+  return mergeGeometries(parts);
+}
+
+// a bamboo clump: tall jointed stalks that arch over, with leaves near the top
+const BAMBOO_RADIUS = 0.62;
+function bambooGeometry() {
+  const rand = seeded(12), parts = [];
+  const paint = (shape, hex, k) => {
+    const geo = shape.index ? shape.toNonIndexed() : shape;
+    const c = new THREE.Color(hex).multiplyScalar(k), n = geo.attributes.position.count, colors = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) c.toArray(colors, i * 3);
+    geo.deleteAttribute('uv');
+    parts.push(geo.setAttribute('color', new THREE.BufferAttribute(colors, 3)));
+  };
+  for (let i = 0; i < 7; i++) {
+    const a = i * 0.9, r = i ? 0.42 : 0, x = Math.cos(a) * r, z = Math.sin(a) * r, h = 7 + rand() * 3, k = 0.8 + rand() * 0.4;
+    const arch = (geo) => {
+      const p = geo.attributes.position;
+      for (let v = 0; v < p.count; v++) {
+        const u = p.getY(v) / h, out = u * u * 1.1;
+        p.setX(v, p.getX(v) + Math.cos(a) * out);
+        p.setZ(v, p.getZ(v) + Math.sin(a) * out);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    };
+    paint(arch(new THREE.CylinderGeometry(0.035, 0.06, h, 5, 6, true).translate(x, h / 2, z)), 0xa6c462, k);
+    for (let j = 0; j < 7; j++) {
+      const y = h * (0.52 + 0.48 * (j / 6)), b = rand() * 6.3, leaf = new THREE.ConeGeometry(0.26, 1.7, 3, 1, true);
+      leaf.scale(1, 1, 0.16).rotateZ(1.9).translate(0.7, 0, 0).rotateY(b).translate(x, y, z);
+      arch(leaf);
+      const up = leaf.attributes.normal; // leaves take light from the sky on both sides
+      for (let v = 0; v < up.count; v++) up.setXYZ(v, 0, 1, 0);
+      paint(leaf, 0x7fae48, k * (0.8 + rand() * 0.4));
+    }
   }
   return mergeGeometries(parts);
 }
@@ -116,6 +154,7 @@ export function createTerrain(scene, isFree, phone) {
   const dummy = new THREE.Object3D(), color = new THREE.Color();
   const material = groundMaterial();
   const pine = pineGeometry(), pineMat = windy(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }), 'position.y * position.y * 0.006');
+  const bamboo = bambooGeometry(), bambooMat = windy(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'position.y * position.y * 0.009');
   const tuft = tuftGeometry();
   const tuftMat = windy(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), 'position.y * position.y * 1.5', `
         float gone = smoothstep(${phone ? '16.0, 26.0' : '26.0, 40.0'}, distance(root.xz, uRider.xz));
@@ -156,23 +195,27 @@ export function createTerrain(scene, isFree, phone) {
 
     // --- trees: Poisson scatter, thinned into woods and clearings by Perlin noise
     const rand = seeded(cx * 73856093 ^ cz * 19349663);
+    const counts = [0, 0], kinds = [chunk.pines, chunk.bamboo];
     for (const [px, pz] of poisson(rand, SIZE, TREE_GAP)) {
       const x = x0 + px, z = z0 + pz, k = 0.8 + rand() * 0.9, turn = rand() * 6;
       if (chunk.trees.length >= TREE_MAX || Math.hypot(x, z) < TREE_FROM || perlin(x / 60, z / 60) < 0.02) continue;
+      const kind = perlin(x / 85 + 30, z / 85) > 0.08 ? 1 : 0; // bamboo grows in groves
       const y = heightAt(x, z);
       if (y < WATER_Y + 0.7 || y > 17 || !isFree(x, z, 1.5)) continue;
       dummy.position.set(x, y - 0.15, z);
       dummy.rotation.set(0, turn, 0);
       dummy.scale.set(k, k * (0.9 + rand() * 0.3), k);
       dummy.updateMatrix();
-      chunk.pines.setMatrixAt(chunk.trees.length, dummy.matrix);
-      chunk.trees.push({ x, z, r: TREE_RADIUS });
+      kinds[kind].setMatrixAt(counts[kind]++, dummy.matrix);
+      chunk.trees.push({ x, z, r: (kind ? BAMBOO_RADIUS : TREE_RADIUS) * k });
     }
-    chunk.pines.count = chunk.trees.length;
-    chunk.pines.visible = chunk.trees.length > 0;
-    chunk.pines.instanceMatrix.needsUpdate = true;
-    chunk.pines.boundingSphere.center.set(x0 + SIZE / 2, (low + high) / 2 + 4, z0 + SIZE / 2);
-    chunk.pines.boundingSphere.radius = SIZE * 0.71 + (high - low) / 2 + 6;
+    kinds.forEach((im, i) => {
+      im.count = counts[i];
+      im.visible = counts[i] > 0;
+      im.instanceMatrix.needsUpdate = true;
+      im.boundingSphere.center.set(x0 + SIZE / 2, (low + high) / 2 + 5, z0 + SIZE / 2);
+      im.boundingSphere.radius = SIZE * 0.71 + (high - low) / 2 + 8;
+    });
   }
 
   const chunks = new Map(), key = (cx, cz) => `${cx},${cz}`;
@@ -184,12 +227,16 @@ export function createTerrain(scene, isFree, phone) {
     geo.boundingSphere = new THREE.Sphere();
     const ground = new THREE.Mesh(geo, material);
     ground.receiveShadow = true;
-    const pines = new THREE.InstancedMesh(pine, pineMat, TREE_MAX);
-    pines.boundingSphere = new THREE.Sphere();
-    pines.layers.set(1);
-    ground.visible = pines.visible = false;
-    scene.add(ground, pines);
-    return { ground, pines, trees: [], wet: false };
+    const [pines, stalks] = [[pine, pineMat], [bamboo, bambooMat]].map(([shape, look]) => {
+      const im = new THREE.InstancedMesh(shape, look, TREE_MAX);
+      im.boundingSphere = new THREE.Sphere();
+      im.layers.set(1);
+      im.visible = false;
+      return im;
+    });
+    ground.visible = false;
+    scene.add(ground, pines, stalks);
+    return { ground, pines, bamboo: stalks, trees: [], wet: false };
   });
 
   // Drops far chunks and builds missing ones, nearest first.
@@ -198,7 +245,7 @@ export function createTerrain(scene, isFree, phone) {
     for (const [k, chunk] of chunks) {
       if (Math.max(Math.abs(chunk.cx - cx), Math.abs(chunk.cz - cz)) <= VIEW) continue;
       chunks.delete(k);
-      chunk.ground.visible = chunk.pines.visible = false;
+      chunk.ground.visible = chunk.pines.visible = chunk.bamboo.visible = false;
       spare.push(chunk);
     }
     for (let ring = 0, built = 0; ring <= VIEW; ring++) {
@@ -276,7 +323,12 @@ export function createTerrain(scene, isFree, phone) {
     // the trees that could touch a rider at this spot
     treesNear(x, z) {
       const cx = Math.floor(x / SIZE), cz = Math.floor(z / SIZE);
-      return chunks.get(key(cx, cz))?.trees ?? [];
+      // a tree just over the border of the next square counts too
+      const px = x - cx * SIZE, pz = z - cz * SIZE, near = 4, found = [];
+      for (let j = pz < near ? -1 : 0; j <= (pz > SIZE - near ? 1 : 0); j++) {
+        for (let i = px < near ? -1 : 0; i <= (px > SIZE - near ? 1 : 0); i++) found.push(...(chunks.get(key(cx + i, cz + j))?.trees ?? []));
+      }
+      return found;
     },
     // is any water within the camera's view?
     waterInView(frustum, x, z) {

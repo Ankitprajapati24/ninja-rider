@@ -28,9 +28,15 @@ export function createGame(audio, hooks) {
     game.state = state;
     document.body.dataset.state = state;
     for (const name of OVERLAYS) $(name).hidden = name !== state;
+    // every screen opens with its main button chosen, so Enter or Space goes on
+    ({ menu: $('startBtn'), paused: $('resumeBtn'), over: $('againBtn') })[state]?.focus({ preventScroll: true });
   }
 
-  const render = () => { $('score').textContent = formatScore(game.score); };
+  function render() {
+    $('score').textContent = formatScore(game.score);
+    $('comboNow').hidden = game.combo < 2;
+    $('comboNow').textContent = `Combo ×${multiplierFor(game.combo)}`;
+  }
 
   function start() {
     audio.unlock();
@@ -52,13 +58,13 @@ export function createGame(audio, hooks) {
     }
     $('overTitle').textContent = won ? 'Victory!' : 'Defeated';
     $('overText').textContent = won ? 'The warlord has fallen. The valley is free.'
-      : `You beat ${stats.waves} of ${stats.totalWaves} waves. Jump when you see the red ! to dodge.`;
+      : `${stats.waves < stats.totalWaves ? `You beat ${stats.waves} of ${stats.totalWaves} waves.` : 'You beat every wave, but the warlord won.'} Jump when you see the red ! to dodge.`;
     $('over').classList.toggle('won', won);
     $('finalScore').textContent = formatScore(game.score);
     $('finalBest').textContent = $('menuBest').textContent = formatScore(game.best);
     $('newBest').hidden = !record;
     $('statKos').textContent = stats.knockouts;
-    $('statWaves').textContent = `${stats.waves}/${stats.totalWaves}`;
+    $('statWaves').textContent = `${Math.min(stats.waves, stats.totalWaves)}/${stats.totalWaves}`;
     $('statDodges').textContent = stats.dodges;
     $('statCombo').textContent = `×${multiplierFor(stats.bestCombo - 1)}`;
     $('statTime').textContent = formatTime(game.played);
@@ -94,6 +100,7 @@ export function createGame(audio, hooks) {
   function breakCombo() {
     game.combo = 0;
     game.comboTime = 0;
+    render();
   }
 
   function updateCountdown(dt) {

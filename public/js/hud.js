@@ -20,11 +20,11 @@ export function createHud() {
   // needs a reflow between removing and re-adding the class.
   function banner(text, kind = '') {
     bannerEl.textContent = text;
-    bannerEl.className = '';
+    bannerEl.className = 'inked';
     void bannerEl.offsetWidth;
-    bannerEl.className = `show ${kind}`;
+    bannerEl.className = `inked show ${kind}`;
     clearTimeout(bannerTimer);
-    bannerTimer = setTimeout(() => { bannerEl.className = ''; }, BANNER_TIME);
+    bannerTimer = setTimeout(() => { bannerEl.className = 'inked'; }, BANNER_TIME);
   }
 
   function popup(text, x, y, z, kind = '') {
@@ -73,7 +73,7 @@ export function createHud() {
     const sin = Math.sin(rider.yaw), cos = Math.cos(rider.yaw), c = size / 2;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, size, size);
-    g.fillStyle = 'rgba(13, 15, 20, 0.62)';
+    g.fillStyle = 'rgba(21, 17, 14, 0.72)';
     g.strokeStyle = 'rgba(244, 234, 216, 0.25)';
     g.lineWidth = 1;
     g.beginPath();
@@ -84,7 +84,7 @@ export function createHud() {
     g.arc(c, c, (c - 8) / 2, 0, Math.PI * 2);
     g.stroke();
 
-    g.fillStyle = '#5fe07c';
+    g.fillStyle = '#8fd96a';
     for (const o of orbs) {
       if (!o.active) continue;
       const [px, py] = plot(o.x, o.z, rider, sin, cos);
@@ -92,7 +92,7 @@ export function createHud() {
       g.arc(px, py, 2.5, 0, Math.PI * 2);
       g.fill();
     }
-    g.fillStyle = '#ff5a4d';
+    g.fillStyle = '#ff6a4d';
     for (const f of foes) {
       const [px, py] = plot(f.x, f.z, rider, sin, cos);
       g.save();
@@ -115,9 +115,10 @@ export function createHud() {
   const hurtEl = document.getElementById('hurt');
   const shown = { hp: -1, rage: -1 };
   // both 0..1
-  function vitals(hp, rage) {
+  const hudEl = document.getElementById('hud'), hpText = document.getElementById('hpText');
+  function vitals(hp, rage, points) {
     const h = Math.round(hp * 100), r = Math.round(rage * 100);
-    if (h !== shown.hp) { shown.hp = h; hpFill.style.width = `${h}%`; hpFill.classList.toggle('low', h <= 30); }
+    if (h !== shown.hp) { shown.hp = h; hpFill.style.width = `${h}%`; hpText.textContent = Math.ceil(points); hudEl.classList.toggle('low', h <= 30); }
     if (r !== shown.rage) { shown.rage = r; rageFill.style.width = `${r}%`; document.body.classList.toggle('rage-full', r >= 100); }
   }
 
@@ -138,18 +139,31 @@ export function createHud() {
     goalTitle.textContent = title;
     goalTitle.classList.toggle('training', title.startsWith('Training'));
     goalText.textContent = text;
-    pips.replaceChildren(...Array.from({ length: total }, (_, i) => Object.assign(document.createElement('i'), { className: i < left ? 'up' : 'down' })));
+    pips.innerHTML = Array.from({ length: total }, (_, i) => `<svg class="icon ${i < left ? 'up' : 'down'}" aria-hidden="true"><use href="#i-rider"/></svg>`).join('');
     pips.setAttribute('aria-label', total ? `${left} of ${total} enemies left` : '');
     goal.classList.remove('pop');
     void goal.offsetWidth;
     goal.classList.add('pop');
   }
 
+  // --- the warlord's health takes the place of the goal while he is on the field; pass null to hide it
+  const bossEl = document.getElementById('boss'), bossFill = document.getElementById('bossFill');
+  let shownBoss = null;
+  function boss(health) {
+    const value = health === null ? null : Math.ceil(health * 100);
+    if (value === shownBoss) return;
+    shownBoss = value;
+    bossEl.hidden = value === null;
+    document.body.classList.toggle('boss-fight', value !== null);
+    if (value !== null) bossFill.style.width = `${value}%`;
+  }
+
   // --- the whole battle from start to finish; now is the wave being fought, or -1 during training
   const road = document.getElementById('road');
   function progress(now, total) {
     road.replaceChildren(...Array.from({ length: total }, (_, i) => Object.assign(document.createElement('li'), {
-      textContent: i < total - 1 ? String(i + 1) : 'Warlord', className: i < now ? 'done' : i === now ? 'now' : '' })));
+      className: i < now ? 'done' : i === now ? 'now' : '' })));
+    [...road.children].forEach((li, i) => { li.dataset.n = i < total - 1 ? String(i + 1) : 'Warlord'; });
   }
 
   // --- a short hint for this very moment: which button to press
@@ -160,7 +174,7 @@ export function createHud() {
     if (key === shownPrompt) return;
     shownPrompt = key;
     promptEl.hidden = !text;
-    promptEl.className = `ingame ${kind}`;
+    promptEl.className = `ingame inked ${kind}`;
     promptKey.textContent = button;
     promptText.textContent = text;
   }
@@ -196,5 +210,5 @@ export function createHud() {
     });
   }
 
-  return { objective, progress, prompt, updateMarkers, vitals, flash, popup, banner, clear, updatePopups, drawRadar };
+  return { objective, progress, boss, prompt, updateMarkers, vitals, flash, popup, banner, clear, updatePopups, drawRadar };
 }

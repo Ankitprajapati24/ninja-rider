@@ -1,4 +1,4 @@
-// The story of one battle: a short training for a new player, then five waves, each announced,
+// The story of one battle: a short training for a new player, then four waves and the final battle, each announced,
 // with a moment to breathe between them. One clear goal at a time is shown at the top of the screen.
 const REST = 3.2, FIRST_REST = 1.2, CLEARED = 1.6;
 
@@ -32,12 +32,14 @@ export function createBattle(audio, touch, hooks) {
     hooks.objective(`Training ${lesson + 1}/${LESSONS.length}: ${step.title}`, touch ? step.touch : step.keys);
   }
 
+  // four waves, then the final battle
+  const name = () => (WAVES[wave].boss ? 'Final battle' : `Wave ${wave + 1} of ${WAVES.length - 1}`);
+
   function rest(seconds) {
     phase = 'rest';
     hooks.progress(wave, WAVES.length);
     timer = seconds;
-    const next = WAVES[wave];
-    hooks.objective(`Wave ${wave + 1} of ${WAVES.length}`, wave === 0 ? 'Start! Beat 4 waves, then the warlord to win.' : `Get ready: ${next.title.toLowerCase()}.`);
+    hooks.objective(name(), wave === 0 ? 'Start! Beat 4 waves, then the warlord to win.' : `Get ready: ${WAVES[wave].title.toLowerCase()}.`);
   }
 
   function startWave() {
@@ -87,7 +89,7 @@ export function createBattle(audio, touch, hooks) {
         if (timer <= 0) startWave();
       } else if (phase === 'fight') {
         const left = hooks.foesLeft(), next = WAVES[wave];
-        hooks.objective(`Wave ${wave + 1} of ${WAVES.length}`, next.boss ? 'Defeat the warlord and his guards' : 'Defeat every rider', left, next.from.length);
+        hooks.objective(name(), next.boss ? 'Defeat the warlord and his guards' : 'Defeat every rider', left, next.from.length);
         if (left > 0) return;
         phase = 'cleared';
         timer = CLEARED;

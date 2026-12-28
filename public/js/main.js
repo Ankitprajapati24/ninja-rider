@@ -30,7 +30,7 @@ const RIDER_RADIUS = 0.55;
 const HIT_POINTS = 50, KO_POINTS = 500, BOSS_POINTS = 3000, WAVE_POINTS = 500, DODGE_POINTS = 100;
 const MAX_RAGE = 100, RAGE = { slash: 22, star: 12, target: 7, orb: 10, hurt: 9, dodge: 12 };
 const STICK_DEAD = 0.2;
-const ORB_HEAL = 25, WAVE_HEAL = 0.4, FALL_TIME = 1.6, SPECIAL_TICK = 0.12;
+const ORB_HEAL = 25, WAVE_HEAL = 0.4, LOW_HEALTH = 0.3, FALL_TIME = 1.6, SPECIAL_TICK = 0.12;
 const BASE_FOV = 54, GALLOP_FOV = 64,
   // the camera: behind and just above the right shoulder, further back at a gallop and in a fight
   NEAR_DIST = 4.6, FAR_DIST = 6.3, FIGHT_DIST = 1.1, SHOULDER = 0.75, LOOK_HEIGHT = 2.1, LOOK_AHEAD = 1.5, TILT = 1.46, FIGHT_RANGE = 11,
@@ -102,7 +102,7 @@ function start() {
   const game = createGame(audio, {
     onStart() {
       resetRound();
-      game.stats().totalWaves = WAVES.length;
+      game.stats().totalWaves = WAVES.length - 1; // the warlord is counted on his own
       battle.begin(ui.training);
     },
     onMenu: () => {
@@ -294,6 +294,7 @@ function start() {
     if (rivals.active.some((f) => f.state === 'windup')) hud.prompt(button('Space', 'Jump'), 'Dodge now!', 'danger');
     else if (rider.rage >= MAX_RAGE) hud.prompt(button('E', 'Rage'), mount.fighter.special.name, 'rage');
     else if (near && near.d < 4.5 * near.f.size) hud.prompt(button('F', 'Slash'), 'Strike!');
+    else if (rider.hp < mount.fighter.health * LOW_HEALTH) hud.prompt('!', 'Low health: ride into a green light');
     else if (near && near.d < 30) hud.prompt(button('G', 'Star'), 'Throw a star');
     else hud.prompt('', '');
   }
@@ -569,7 +570,9 @@ function start() {
       hud.drawRadar(rider, orbs.list, rivals.active);
       hud.updateMarkers(rivals.active, rider, camera);
       if (playing) showHint();
-      hud.vitals(rider.hp / mount.fighter.health, rider.rage / MAX_RAGE);
+      hud.vitals(rider.hp / mount.fighter.health, rider.rage / MAX_RAGE, rider.hp);
+      const warlord = rivals.active.find((f) => f.boss);
+      hud.boss(warlord ? warlord.hp / warlord.maxHp : null);
     }
     water.update(time, rider.x, rider.z, camera, scene.fog.color, renderer);
     renderer.shadowMap.needsUpdate = shadowFrame++ % 2 === 1;

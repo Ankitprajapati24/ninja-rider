@@ -11,6 +11,8 @@ What was built is in [RECORD.md](RECORD.md).
 - One clear goal: the fight. No timer. A new player must see where it starts, what to do, which keys to use and where it ends.
 - Enemies are seen from far away and come from the front and sides, not from behind.
 - Choosing a fighter shows the whole rider on the horse.
+- The screens use the game's own look (banners, ink, scrolls), not plain dark boxes.
+- Never show "Playing offline" to players.
 - Everything solid must be solid: nobody rides through trees, rocks or walls.
 - Use real recorded music and sound, not computer-made tones.
 - Fights matter more than targets.

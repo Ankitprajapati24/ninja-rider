@@ -2,6 +2,18 @@
 
 What was built, how, and where it lives. Newest first. Decisions and rules are in [MEMORY.md](MEMORY.md).
 
+## 29 December 2026, the game's own look
+
+| Item | How it works here | File |
+|---|---|---|
+| Look | From the game's world instead of dark web boxes: war banners, brushed ink, lacquered buttons, wooden name tiles and paper scrolls. | `css/ui.css` |
+| Fighter screen | The rider stays in the middle. A hanging war banner in the fighter's colour shows crest, stats and rage move. Left and right arrow keys change fighter. | `index.html`, `ui.js` |
+| Battle screen | Health with a number, goal in the centre, flags from wave 1 to the warlord. In the final battle the warlord's health takes the goal's place. | `hud.js`, `index.html` |
+| Pause and results | Paper scrolls with the fighter's seal. The main button is already chosen, so Enter goes on. Pause has "Leave battle". | `index.html`, `game.js` |
+| Small details | "Playing offline" is gone. Waves are counted 1 to 4, then "Final battle". Low health gives a hint. New tab icon and share picture. Text grows with the screen. | several |
+
+Skills used: threejs-game-ui-designer (github.com/majidmanzarpour/threejs-game-skills, MIT) and game-ux-ui-design (github.com/SillyToolValley/game-ux-ui-skill, MIT), in `.claude/skills/`.
+
 ## 29 December 2026, one clear fight
 
 | Item | How it works here | File |
